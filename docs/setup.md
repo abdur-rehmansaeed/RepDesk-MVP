@@ -19,11 +19,11 @@ Every app starts with the Supabase values blank. To fill them in, open the proje
 | Project URL | **Integrations > Data API**, or the **Connect** button | `SUPABASE_URL` (API), `NEXT_PUBLIC_SUPABASE_URL` (web) |
 | Publishable key (`sb_publishable_...`) | **Settings > API Keys** | `SUPABASE_PUBLISHABLE_KEY` (API), `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (web) |
 | Secret key (`sb_secret_...`) | **Settings > API Keys** | `SUPABASE_SECRET_KEY` (API only) |
-| Database connection string | **Connect**, then put your database password in it | `DATABASE_URL` (API only) |
+| Database connection string | **Connect > Session pooler**, then see section 3 | `DATABASE_URL` (API only) |
 
 - Never put the secret key or `DATABASE_URL` in `frontend`. Anything named `NEXT_PUBLIC_` is visible in the browser.
 - Use the publishable and secret keys, not the older `anon` and `service_role` keys.
-- `DATABASE_URL` can stay blank until the schema task, which decides the connection type and database role.
+- Use the Session pooler address. The direct one works only on networks with IPv6.
 
 ## 2. Install
 
@@ -42,7 +42,41 @@ cd frontend
 npm ci
 ```
 
-## 3. Run
+## 3. Database
+
+Sign in to the Supabase CLI and link the project once. The project ref is the first part of the project URL.
+
+```powershell
+npx supabase@3.7.0 login
+```
+
+```powershell
+npx supabase@3.7.0 link <project-ref>
+```
+
+See which migrations would be applied, then apply them:
+
+```powershell
+npx supabase@3.7.0 db push --remote --dry-run
+```
+
+```powershell
+npx supabase@3.7.0 db push --remote
+```
+
+On the development project, add `--include-seed` to both for the demo data. Never use it on production.
+
+On a new project, set the API role's password after the first push. In the dashboard's **SQL Editor**, run
+this with a long password of letters and numbers only, and do not save the query:
+
+```sql
+alter role repdesk_api with password 'YOUR-NEW-PASSWORD';
+```
+
+Then set `DATABASE_URL` in `backend/.env` to the Session pooler address with two parts changed: the user
+is `repdesk_api.<project-ref>` instead of `postgres.<project-ref>`, and the password is the one you just set.
+
+## 4. Run
 
 Use one terminal for each. Press Ctrl+C to stop.
 
@@ -69,7 +103,10 @@ npm run dev
 
 Restart an app after changing its env file.
 
-## 4. Tests and lint
+## 5. Tests and lint
+
+The tenant isolation tests need `DATABASE_URL` and the demo data. They roll back everything they change,
+and are skipped while `DATABASE_URL` is blank.
 
 API:
 
