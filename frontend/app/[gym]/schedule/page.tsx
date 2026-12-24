@@ -1,0 +1,176 @@
+"use client";
+
+import { useState } from "react";
+
+import { useGymPath } from "@/components/account";
+import { Booking, Bookings } from "@/components/schedule/booking";
+import { Calendar } from "@/components/schedule/calendar";
+import { CoachHours } from "@/components/schedule/hours";
+import { MemberPicker } from "@/components/schedule/member-picker";
+import { ActionButton, Button, Card, Dialog, Empty, Field, Form, Loaded, Notice, Page, Row, Rows, Select, Tabs } from "@/components/ui";
+import { api } from "@/lib/api";
+import { addDays, clock, day, today } from "@/lib/format";
+import { useApi } from "@/lib/hooks";
+import type { Assignment, Coach, MemberRow, Series } from "@/lib/types";
+
+const TABS = [
+  { value: "calendar", label: "Calendar" },
+  { value: "bookings", label: "Bookings" },
+  { value: "trainers", label: "Assigned trainers" },
+  { value: "hours", label: "Coach hours" },
+];
+
+function BookDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [member, setMember] = useState<MemberRow>();
+  return (
+    <Dialog title={member ? `Book training for ${member.full_name}` : "Book training"} onClose={onClose}>
+      {member ? <Booking memberId={member.id} onDone={onDone} /> : <MemberPicker onPick={setMember} />}
+    </Dialog>
+  );
+}
+
+function AssignDialog({ coaches, onClose, onDone }: { coaches: Coach[]; onClose: () => void; onDone: () => void }) {
+  const gym = useGymPath();
+  const [member, setMember] = useState<MemberRow>();
+  const [days, setDays] = useState<number>();
+  if (coaches.length === 0) {
+    return (
+      <Dialog title="Assign a trainer" onClose={onClose}>
+        <Notice tone="warn">Add a general trainer in Settings first.</Notice>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title={member ? `Assign a trainer to ${member.full_name}` : "Assign a trainer"} onClose={days ? onDone : onClose}>
+      {days ? (
+        <div className="flex flex-col gap-4">
+          <Notice tone="good">
+            {member!.full_name} has this slot on {days} {days === 1 ? "day" : "days"} in the next month. New days are added automatically.
+          </Notice>
+          <Button onClick={onDone}>Done</Button>
+        </div>
+      ) : member ? (
+        <Form
+          submit="Assign trainer"
+          onCancel={onClose}
+          onSave={async (values) => {
+            const saved = await api<{ days: number }>(`${gym}/assignments`, { body: { ...values, member_id: member.id } });
+            setDays(saved.days);
+          }}
+        >
+          <p className="text-sm text-muted">The member keeps this time on every day the trainer works, until their membership ends. No fee is added.</p>
+          <Select label="Trainer" name="coach_id">
+            {coaches.map((coach) => (
+              <option key={coach.id} value={coach.id}>
+                {coach.display_name}
+              </option>
+            ))}
+          </Select>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Time" name="start_time" type="time" step={300} required />
+            <Field label="From" name="starts_on" type="date" min={today()} defaultValue={addDays(today(), 1)} required />
+          </div>
+        </Form>
+      ) : (
+        <MemberPicker onPick={setMember} />
+      )}
+    </Dialog>
+  );
+}
+
+function Assignments({ version, onChange }: { version: number; onChange: () => void }) {
+  const gym = useGymPath();
+  const assignments = useApi<Assignment[]>(`${gym}/assignments?v=${version}`);
+  return (
+    <Card>
+      <Loaded from={assignments}>
+        {(list) =>
+          list.length === 0 ? (
+            <Empty>No member has an assigned trainer.</Empty>
+          ) : (
+            <Rows>
+              {list.map((item) => (
+                <Row key={item.id} title={`${item.member_name} with ${item.coach_name}`} note={`Daily at ${clock(item.start_time)} since ${day(item.starts_on)}`}>
+                  <ActionButton
+                    confirm={`End this daily slot? ${item.member_name}'s coming sessions are cancelled.`}
+                    action={async () => {
+                      await api(`${gym}/assignments/${item.id}/end`, { method: "POST" });
+                      onChange();
+                    }}
+                  >
+                    End
+                  </ActionButton>
+                </Row>
+              ))}
+            </Rows>
+          )
+        }
+      </Loaded>
+    </Card>
+  );
+}
+
+function AllBookings({ version, onChange }: { version: number; onChange: () => void }) {
+  const bookings = useApi<Series[]>(`${useGymPath()}/bookings?v=${version}`);
+  return (
+    <Card>
+      <Loaded from={bookings}>{(list) => <Bookings list={list} showMember onChange={onChange} />}</Loaded>
+    </Card>
+  );
+}
+
+export default function SchedulePage() {
+  const coaches = useApi<Coach[]>(`${useGymPath()}/coaches`);
+  const [tab, setTab] = useState("calendar");
+  const [coachId, setCoachId] = useState("");
+  const [open, setOpen] = useState<"book" | "assign">();
+  const [version, setVersion] = useState(0);
+  const refresh = () => {
+    setOpen(undefined);
+    setVersion((n) => n + 1);
+  };
+  return (
+    <Page
+      title="Schedule"
+      actions={
+        <>
+          <Button look="secondary" onClick={() => setOpen("assign")}>
+            Assign trainer
+          </Button>
+          <Button onClick={() => setOpen("book")}>Book training</Button>
+        </>
+      }
+    >
+      <Tabs items={TABS} value={tab} onChange={setTab} />
+      <Loaded from={coaches}>
+        {(all) => {
+          const working = all.filter((coach) => coach.is_active);
+          if (working.length === 0) return <Empty>Add coaches in Settings to use the schedule.</Empty>;
+          const chosen = coachId || (tab === "hours" ? working[0].id : "");
+          return (
+            <>
+              {(tab === "calendar" || tab === "hours") && (
+                <div className="max-w-xs">
+                  <Select label="Coach" value={chosen} onChange={(event) => setCoachId(event.target.value)}>
+                    {tab === "calendar" && <option value="">All coaches</option>}
+                    {working.map((coach) => (
+                      <option key={coach.id} value={coach.id}>
+                        {coach.display_name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
+              {tab === "calendar" && <Calendar coachId={chosen || undefined} version={version} />}
+              {tab === "bookings" && <AllBookings version={version} onChange={refresh} />}
+              {tab === "trainers" && <Assignments version={version} onChange={refresh} />}
+              {tab === "hours" && <CoachHours key={chosen} coachId={chosen} />}
+              {open === "assign" && <AssignDialog coaches={working.filter((coach) => coach.coach_type !== "personal")} onClose={() => setOpen(undefined)} onDone={refresh} />}
+            </>
+          );
+        }}
+      </Loaded>
+      {open === "book" && <BookDialog onClose={() => setOpen(undefined)} onDone={refresh} />}
+    </Page>
+  );
+}

@@ -1,32 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 
-import { getHealth, type Health } from "@/lib/api";
-import { config } from "@/lib/config";
+import { api } from "@/lib/api";
+import { homeFor, type Me } from "@/lib/session";
+import { supabase } from "@/lib/supabase";
 
+/** Sends signed-in people to their own screen and everyone else to sign in. */
 export default function HomePage() {
-  const [health, setHealth] = useState<Health | null>(null);
-  const [failed, setFailed] = useState(false);
-
+  const router = useRouter();
   useEffect(() => {
-    getHealth()
-      .then(setHealth)
-      .catch(() => setFailed(true));
-  }, []);
-
+    supabase()
+      .auth.getSession()
+      .then(({ data }) => (data.session ? api<Me>("/auth/me").then(homeFor) : "/login"))
+      .catch(() => "/login")
+      .then((path) => router.replace(path));
+  }, [router]);
   return (
-    <main>
-      <h1>
-        {config.appName} {config.appVersion}
-      </h1>
-      {failed && <p role="alert">Cannot reach the API at {config.apiUrl}. Is it running?</p>}
-      {health && (
-        <p>
-          API status: {health.status} ({health.name} {health.version})
-        </p>
-      )}
-      {!failed && !health && <p>Checking the API...</p>}
-    </main>
+    <p role="status" className="p-10 text-center text-sm text-muted">
+      Loading…
+    </p>
   );
 }

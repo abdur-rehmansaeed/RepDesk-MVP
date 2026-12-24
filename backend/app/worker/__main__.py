@@ -1,29 +1,24 @@
 import logging
 import time
 
+from app.core import logs
 from app.core.config import settings
-from app.worker import ingestion, scheduler, sender
+from app.worker import scheduler
 
 logger = logging.getLogger("app.worker")
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
-    logger.info(
-        "%s worker %s starting (timezone %s)",
-        settings.app_name,
-        settings.app_version,
-        settings.app_timezone,
-    )
-    scheduler.start()
-    sender.start()
-    ingestion.start()
-    logger.info("worker running, press Ctrl+C to stop")
+    logs.setup()
+    logger.info("worker started", extra={"timezone": settings.app_timezone})
     try:
+        next_minute = 0.0
         while True:
-            time.sleep(60)
+            if time.monotonic() >= next_minute:
+                next_minute = time.monotonic() + 60
+                scheduler.run(scheduler.EVERY_MINUTE)
+            scheduler.run(scheduler.OFTEN)
+            time.sleep(5)
     except KeyboardInterrupt:
         logger.info("worker stopped")
 

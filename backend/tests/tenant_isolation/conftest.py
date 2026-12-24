@@ -1,21 +1,12 @@
 """These tests connect as repdesk_api, use the seeded demo gyms and roll back every change."""
 
-import hashlib
-from uuid import UUID
-
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.core.config import settings
 from app.core.db import get_engine, set_identity
-
-GYM_A = "Iron House"
-GYM_B = "Lahore Fitness"
-
-
-def seed_id(name: str) -> UUID:
-    return UUID(hashlib.md5(name.encode()).hexdigest())
+from tests.seed import GYM_A, seed_id
 
 
 class Db:

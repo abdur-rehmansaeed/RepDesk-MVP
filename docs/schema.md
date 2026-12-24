@@ -1,6 +1,6 @@
 # Database schema
 
-Created in Task 03. The SQL in `supabase/migrations/` is the full definition; this explains it.
+Created in Task 03, extended in Task 04. The SQL in `supabase/migrations/` is the full definition; this explains it.
 Applied migrations are never edited. A change goes in a new file.
 
 ## Conventions
@@ -15,7 +15,7 @@ Applied migrations are never edited. A change goes in a new file.
 
 | Area | Tables |
 |---|---|
-| Tenancy | `gyms` `branches` `gym_settings` `saas_invoices` |
+| Tenancy | `gyms` `branches` `gym_settings` `gym_accounts` `saas_invoices` |
 | People | `users` `gym_users` `members` `coaches` `password_setup_links` |
 | Fees | `plans` `memberships` `freezes` `charges` `payments` `payment_allocations` |
 | Import | `import_batches` `import_rows` |
@@ -24,6 +24,10 @@ Applied migrations are never edited. A change goes in a new file.
 | Schedule | `coach_availability` `coach_time_off` `trainer_assignments` `booking_series` `sessions` |
 | Assistant | `documents` `chunks` `chat_threads` `chat_messages` |
 | Audit | `audit_log` |
+| Limits | `rate_limits` |
+
+Two views, used by every list and total: `open_charges` (what is owed on each charge) and `member_overview`
+(one row per member with status, expiry and dues).
 
 ## Main relationships
 
@@ -70,6 +74,26 @@ Applied migrations are never edited. A change goes in a new file.
 
 **Audit log**
 - Entries cannot be changed or deleted. The person and time are set by the database.
+
+## Added in Task 04
+
+| Migration | What it adds |
+|---|---|
+| 0012 sign_in | Finding a person from their login, temporary passwords, who may reset whom, attempt limits |
+| 0013 billing | `gym_accounts` (fee, due day, AI limit) and invoices by the worker |
+| 0014 calendar, 0015 gym_setup | Pakistan-time dates; owner setup |
+| 0016 members_fees | The two views, freezes that end early, removing a member's personal details |
+| 0017 whatsapp | Sending, delivery status, incoming messages, opt-out |
+| 0018 signup | The public form, through functions only |
+| 0019 booking, 0024 booking_fee_fix | Free and busy times without names, training fees, assigned slots |
+| 0020 dashboards | Totals per gym for the superadmin, without names |
+| 0021 assistant, 0022 vector_access | Embeddings (768 numbers), search index, monthly use |
+| 0023 faster_overview | The two views, fast enough for 2,000 members |
+
+`password_setup_links` is no longer used: there are no links.
+
+Some actions need more than the person's own access, such as checking a coach's busy times. These are
+functions in the `app` schema. Each one checks who is asking.
 
 ## Access
 
@@ -120,9 +144,8 @@ R = read, A = add, E = edit, D = delete, – = none. **S** = superadmin, only wh
 - **Revenue:** staff can read payments, so the API must keep revenue totals from them.
 - **Browser roles:** `anon` and `authenticated` have no access to any table.
 
-Not opened yet: the worker, WhatsApp webhooks, public signup, finding a login before sign-in, busy coach
-times for members, WhatsApp status for owners, and PT charges created by a booking. Each comes with its
-feature, in a new migration.
+- **Worker:** connects as `repdesk_worker`. It reads all gyms, but can only change messages, documents' search
+  data, sessions, invoices and signup status.
 
 ## Demo data
 

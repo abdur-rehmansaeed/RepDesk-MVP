@@ -112,7 +112,7 @@ begin
       (today + 1 + time '10:00') at time zone 'Asia/Karachi', (today + 1 + time '11:00') at time zone 'Asia/Karachi');
 
     insert into public.documents (id, gym_id, title, body, status, uploaded_by)
-    values (md5(g || ':document')::uuid, gym, 'Gym rules', 'Bring a towel.', 'ready', owner_id);
+    values (md5(g || ':document')::uuid, gym, 'Gym rules', 'Bring a towel.', 'uploaded', owner_id);
     insert into public.chunks (gym_id, document_id, position, content)
     values (gym, md5(g || ':document')::uuid, 0, 'Bring a towel.');
     insert into public.chat_threads (id, gym_id, user_id, title) values

@@ -1,0 +1,119 @@
+# Decisions
+
+The user's answers for Task 04. Where these differ from the scope, these win.
+
+## Order of authority
+
+1. The user's changes when starting the build
+2. The Phase 1 answers
+3. The "Decisions already made" in the Task 04 prompt
+4. The scope PDF
+
+## The user's changes when starting
+
+- **No set-password or reset links anywhere.** Every new or reset account, members included, gets a
+  temporary password, shown once. The user signs in with it and must set their own password before doing
+  anything else. It expires after 72 hours if unused.
+- **Resets:** gym staff reset members, the owner resets staff and coaches, the superadmin resets owners.
+- **WhatsApp messages contain no link or password.** Staff give the temporary password in person.
+- **No emails are sent.** Email logins are created already confirmed.
+- **Never reset, drop or delete existing database data.**
+
+## Decided before Phase 1
+
+- Only the owner can give a discount, including at signup approval.
+- "Expiring" means 7 days before expiry. Reminder timings are separate.
+- The owner's assistant is at `/assistant`. Every gym page address starts with the gym's permanent slug.
+- One `/login` page for everyone. The superadmin also needs an authenticator app code.
+- Test accounts: one per role in each demo gym, same password, kept only in `backend/.env`.
+- A member joining a second gym is not supported.
+- Cancelling a personal training (PT) booking cancels its charge if unpaid.
+- Support access lasts 24 hours at most. The Supabase Data API is off.
+- Attendance is version 2. No CI/CD, no error-tracking service; structured logs instead.
+- WhatsApp runs on a fake sender until a real Meta app is connected.
+- Assistant: Gemini through the `AI_` variables, easy to change. Only made-up data is sent.
+- Design: clean, mobile-first, one accent colour. No logo yet.
+- Everything runs locally. Hosting, production, backup drill, terms and privacy notice come later.
+- All 10 assumptions in the scope are accepted.
+- Reminders: 2 days before, on the day and 3 days after expiry, at 10:00. Signup requests expire in 7 days.
+  The assistant allows 30 messages per user per day.
+- Each plan has an "includes personal training" tick box.
+- Screens and reminders are English only. Only the assistant uses Roman Urdu.
+
+## Phase 1 answers
+
+### Sign-in and accounts
+1. Sign-in goes through our API, which passes the session to the browser.
+2. Limits: 5 wrong passwords per account in 15 minutes and 20 per internet address, counted in the database.
+3. One login belongs to one gym. There is no gym picker.
+4. Replaced by the reset rule above.
+5. Replaced: there are no links.
+6. Staff can change a member's phone number. The login changes with it, and it is logged.
+7. Pakistani mobile numbers only, saved as `+92300...`.
+8. The superadmin login is `superadmin@example.com`.
+
+### Superadmin
+9. Each gym has a monthly fee and due day; the worker creates the invoice. Demo fee: Rs 5,000.
+10. Support access opens the gym's members and fees to view, plus the import tool.
+
+### Gym setup and members
+11. A one-month plan from 1 January ends on 31 January, last day included.
+12. The owner can export members to CSV. Deleting a member removes the name, phone and login but keeps payments.
+13. Logos: PNG, JPG or WebP up to 2 MB, in private storage.
+
+### Fees
+14. Renewal uses the plan's current price. The plan can be changed while renewing.
+15. A charge is due on the membership's start date.
+16. Nobody can pay more than they owe. Payments go to the oldest dues first.
+17. Only the owner can cancel a membership. Its unpaid charges are voided. No refunds.
+18. Freezes start today or later, with no maximum. Resuming early gives back the unused days.
+19. Staff see only their own cash for today. The owner sees everyone's.
+20. Receipts are a printable page plus a WhatsApp message. No PDF.
+
+### Import
+21. Unclear dates are flagged. The importer chooses the date format for the file.
+22. Unknown plan names are matched to an existing plan or created.
+23. Past payments are paid history, left out of daily cash totals. They use receipt numbers.
+24. `.xlsx` and `.csv`, up to 5,000 rows and 5 MB.
+
+### WhatsApp
+25. The real Meta code is written, switched off and marked untested.
+26. Reminders for unpaid and part-paid dues exist (3 days after the due date) but start switched off.
+27. The counter QR replies with expiry date, dues and last receipt, for every member on that number.
+28. The automatic reply is sent once per person every 24 hours. STOP opts out, START opts back in.
+29. After a reconnect, held messages over 24 hours old are cancelled.
+30. Failed messages are retried after 1, 5 and 30 minutes, then shown on the dashboard.
+
+### Signup
+31. Posters use `/join/<code>`.
+32. A request needs some payment to be approved, unless the total is zero.
+33. If the phone number exists, staff choose: renew that member, or add a family member without a login.
+34. Limits: 3 requests per phone per day and 30 per hour per internet address.
+
+### Coaches and booking
+35. Staff assign general trainers. Members book personal trainers. "Both" can do either.
+36. An assigned trainer's slot is on every day the coach works, 30 days ahead, never past expiry plus grace.
+37. An assigned trainer adds no charge by itself. Staff add a PT charge if needed.
+38. The PT fee is the coach's full monthly fee per series, even for a shorter one.
+39. Cancelling PT cancels the charge only if nothing is paid and no session has taken place. Otherwise the owner decides.
+40. The cancellation limit applies to members only.
+41. A coach cannot book a brand-new client.
+
+### Assistant
+42. Documents: PDF, Word and text up to 10 MB, or typed in.
+43. Each gym has 2 million tokens a month. The superadmin can change it.
+44. Pass mark: 45 of 50 questions. Every attempt to get another person's data must fail.
+45. Embedding size: 768.
+
+### Design and testing
+46. Teal accent, light theme only.
+47. Browser and load tests use their own gyms, named "Test ...". They stay afterwards.
+48. New rules apply from now on. Existing demo records are not altered.
+
+## Permissions granted
+
+A. Apply new migrations to the development project. B. Create the `repdesk_worker` login. C. Add
+`WORKER_DATABASE_URL`, `ENCRYPTION_KEY`, `TEST_ACCOUNT_PASSWORD`, `WEB_URL` and `WHATSAPP_MODE` to
+`backend/.env`, and the publishable key to `frontend/.env.local`. D. Create test logins and one private
+storage bucket, and delete only my own test ones. E. Send made-up data to Gemini. F. Install the listed
+packages, run local servers and tests, and use subagents.

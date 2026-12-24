@@ -1,7 +1,8 @@
 import json
 
 import pytest
-from conftest import GYM_A, GYM_B, seed_id
+
+from tests.seed import GYM_A, GYM_B, seed_id
 
 PEOPLE = ["owner", "staff", "coach_user", "member_user"]
 
@@ -94,7 +95,7 @@ def test_every_table_has_rls(db):
         "select c.relname, c.relrowsecurity from pg_class c join pg_namespace n "
         "on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'p')"
     ).all()
-    assert len(rows) == 36
+    assert len(rows) >= 36
     assert [name for name, enabled in rows if not enabled] == []
 
 

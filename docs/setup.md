@@ -19,7 +19,19 @@ Every app starts with the Supabase values blank. To fill them in, open the proje
 | Project URL | **Integrations > Data API**, or the **Connect** button | `SUPABASE_URL` (API), `NEXT_PUBLIC_SUPABASE_URL` (web) |
 | Publishable key (`sb_publishable_...`) | **Settings > API Keys** | `SUPABASE_PUBLISHABLE_KEY` (API), `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (web) |
 | Secret key (`sb_secret_...`) | **Settings > API Keys** | `SUPABASE_SECRET_KEY` (API only) |
-| Database connection string | **Connect > Session pooler**, then see section 3 | `DATABASE_URL` (API only) |
+| Database connection string | **Connect > Session pooler**, then see section 3 | `DATABASE_URL`, `WORKER_DATABASE_URL` (backend only) |
+| Gemini key | [Google AI Studio](https://aistudio.google.com/apikey) | `AI_API_KEY` (backend only) |
+
+Also fill in `backend/.env`:
+
+- `ENCRYPTION_KEY`: protects WhatsApp secrets. Make one with the command below and keep a safe copy.
+- `TEST_ACCOUNT_PASSWORD`: development only, at least 8 characters.
+- `WHATSAPP_MODE`: leave it at `fake` until a real Meta app is ready, then `meta`.
+- `API_URL` and `WEB_URL`: the public addresses. Meta needs `API_URL` to be https.
+
+```powershell
+backend\.venv\Scripts\python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
 
 - Never put the secret key or `DATABASE_URL` in `frontend`. Anything named `NEXT_PUBLIC_` is visible in the browser.
 - Use the publishable and secret keys, not the older `anon` and `service_role` keys.
@@ -76,6 +88,19 @@ alter role repdesk_api with password 'YOUR-NEW-PASSWORD';
 Then set `DATABASE_URL` in `backend/.env` to the Session pooler address with two parts changed: the user
 is `repdesk_api.<project-ref>` instead of `postgres.<project-ref>`, and the password is the one you just set.
 
+Do the same for the worker: `alter role repdesk_worker with login password '...'`, then `WORKER_DATABASE_URL`
+with the user `repdesk_worker.<project-ref>`.
+
+In the dashboard's **Authentication** settings: email and phone sign-in on, public sign-up off, and
+authenticator app (TOTP) codes on. Keep the **Data API** off. Create a private storage bucket named `gym-files`.
+
+On the development project, make the demo people's logins:
+
+```powershell
+cd backend
+.\.venv\Scripts\python -m scripts.create_test_accounts
+```
+
 ## 4. Run
 
 Use one terminal for each. Press Ctrl+C to stop.
@@ -87,7 +112,7 @@ cd backend
 .\.venv\Scripts\python -m app.main
 ```
 
-Worker (starts, logs and waits; it does no work yet):
+Worker (messages, reminders, invoices, calendar and documents wait until it runs):
 
 ```powershell
 cd backend
@@ -105,8 +130,9 @@ Restart an app after changing its env file.
 
 ## 5. Tests and lint
 
-The tenant isolation tests need `DATABASE_URL` and the demo data. They roll back everything they change,
-and are skipped while `DATABASE_URL` is blank.
+The API tests need the filled-in env file, the demo data and the test accounts. They roll back what they
+change, except in the gyms named "Test ...". All of them take about 15 minutes, because each query travels to
+Supabase.
 
 API:
 
@@ -122,6 +148,21 @@ Web:
 cd frontend
 npm test
 npm run lint
+```
+
+Browser tests, at phone width, in the installed Microsoft Edge. The API, worker and web app must be running:
+
+```powershell
+cd frontend
+npx playwright test
+```
+
+The assistant's 50 questions use the real AI model, cost a little and take about 8 minutes:
+
+```powershell
+cd backend
+$env:ASK_ASSISTANT = "1"
+.\.venv\Scripts\python -m pytest tests/api/test_assistant_questions.py -s
 ```
 
 ## Changing a port

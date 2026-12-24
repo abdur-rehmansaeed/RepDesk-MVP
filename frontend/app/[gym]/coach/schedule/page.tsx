@@ -1,0 +1,83 @@
+"use client";
+
+import { useState } from "react";
+
+import { useGymPath } from "@/components/account";
+import { Booking } from "@/components/schedule/booking";
+import { Calendar } from "@/components/schedule/calendar";
+import { CoachHours } from "@/components/schedule/hours";
+import { Button, Card, Dialog, Empty, Loaded, Notice, Page, Row, Rows, Tabs } from "@/components/ui";
+import { phone } from "@/lib/format";
+import { useApi } from "@/lib/hooks";
+import type { Client, Coach } from "@/lib/types";
+
+const TABS = [
+  { value: "sessions", label: "My sessions" },
+  { value: "clients", label: "My clients" },
+  { value: "hours", label: "My hours" },
+];
+
+function Clients({ canBook }: { canBook: boolean }) {
+  const clients = useApi<Client[]>(`${useGymPath()}/clients`);
+  const [booking, setBooking] = useState<Client>();
+  const [done, setDone] = useState(false);
+  return (
+    <Card>
+      {done && <Notice tone="good">Booked. It is in your sessions.</Notice>}
+      <Loaded from={clients}>
+        {(list) =>
+          list.length === 0 ? (
+            <Empty>You have no clients yet. The desk adds the first booking.</Empty>
+          ) : (
+            <Rows>
+              {list.map((client) => (
+                <Row key={client.id} title={client.full_name} note={phone(client.phone)}>
+                  {canBook && (
+                    <Button look="secondary" onClick={() => setBooking(client)}>
+                      Book
+                    </Button>
+                  )}
+                </Row>
+              ))}
+            </Rows>
+          )
+        }
+      </Loaded>
+      {booking && (
+        <Dialog title={`Book ${booking.full_name}`} onClose={() => setBooking(undefined)}>
+          <Booking
+            memberId={booking.id}
+            onDone={() => {
+              setBooking(undefined);
+              setDone(true);
+            }}
+          />
+        </Dialog>
+      )}
+    </Card>
+  );
+}
+
+export default function CoachSchedulePage() {
+  const coaches = useApi<Coach[]>(`${useGymPath()}/coaches`);
+  const [tab, setTab] = useState("sessions");
+  return (
+    <Page title="My schedule">
+      <Loaded from={coaches}>
+        {/* The API gives a coach only their own profile. */}
+        {([me]) =>
+          me ? (
+            <>
+              <Tabs items={TABS} value={tab} onChange={setTab} />
+              {tab === "sessions" && <Calendar coachId={me.id} />}
+              {tab === "clients" && <Clients canBook={me.coach_type !== "general"} />}
+              {tab === "hours" && <CoachHours coachId={me.id} />}
+            </>
+          ) : (
+            <Empty>Your coach profile is turned off. Ask the owner.</Empty>
+          )
+        }
+      </Loaded>
+    </Page>
+  );
+}

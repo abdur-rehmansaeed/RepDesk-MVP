@@ -1,19 +1,58 @@
 import { config } from "./config";
+import { signOut, supabase } from "./supabase";
 
-export type Health = {
-  status: string;
-  name: string;
-  version: string;
-};
-
-async function get<T>(path: string): Promise<T> {
-  const response = await fetch(`${config.apiUrl}${path}`);
-  if (!response.ok) {
-    throw new Error(`API returned ${response.status}`);
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
   }
-  return response.json();
 }
 
-export function getHealth(): Promise<Health> {
-  return get<Health>("/health");
+type Options = { method?: string; body?: unknown; form?: FormData; signedIn?: boolean };
+
+async function send(path: string, { method, body, form, signedIn = true }: Options = {}) {
+  const headers: Record<string, string> = {};
+  if (signedIn) {
+    const { data } = await supabase().auth.getSession();
+    if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
+  }
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  let response: Response;
+  try {
+    response = await fetch(`${config.apiUrl}${path}`, {
+      method: method ?? (body !== undefined || form ? "POST" : "GET"),
+      headers,
+      body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
+    });
+  } catch {
+    throw new ApiError(0, "Cannot reach RepDesk. Check your internet and try again.");
+  }
+  if (response.ok) return response;
+
+  const details = await response.json().catch(() => ({}));
+  if (response.status === 401 && signedIn) await signOut();
+  throw new ApiError(
+    response.status,
+    details.message ?? "Something went wrong. Please try again.",
+    details.code,
+    details,
+  );
+}
+
+export async function api<T = void>(path: string, options?: Options): Promise<T> {
+  const response = await send(path, options);
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+export async function download(path: string, fileName: string, options?: Options): Promise<void> {
+  const blob = await (await send(path, options)).blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(link.href);
 }

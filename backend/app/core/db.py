@@ -13,7 +13,15 @@ from app.core.config import settings
 @lru_cache
 def get_engine() -> Engine:
     # Created on first use, so the apps still start while DATABASE_URL is blank.
-    return create_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
+    # Supabase's session pooler allows few connections, so requests share a small pool.
+    return create_engine(
+        settings.database_url.get_secret_value(), pool_pre_ping=True, pool_size=5, max_overflow=3
+    )
+
+
+def begin():
+    """One transaction as repdesk_api. Tests replace this with one they roll back."""
+    return get_engine().begin()
 
 
 def set_identity(conn: Connection, user_id: UUID, gym_id: UUID | None) -> None:
@@ -27,6 +35,6 @@ def set_identity(conn: Connection, user_id: UUID, gym_id: UUID | None) -> None:
 @contextmanager
 def transaction(user_id: UUID, gym_id: UUID | None = None) -> Iterator[Connection]:
     """Both ids must come from the verified session, never from the request body."""
-    with get_engine().begin() as conn:
+    with begin() as conn:
         set_identity(conn, user_id, gym_id)
         yield conn

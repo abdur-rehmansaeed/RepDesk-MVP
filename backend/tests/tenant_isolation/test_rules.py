@@ -3,7 +3,8 @@
 from uuid import uuid4
 
 import pytest
-from conftest import GYM_A, seed_id
+
+from tests.seed import GYM_A, seed_id
 
 GYM = seed_id(f"{GYM_A}:gym")
 BRANCH = seed_id(f"{GYM_A}:branch")

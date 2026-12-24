@@ -1,80 +1,110 @@
 # Architecture
 
-Updated in every task. Last update: Task 03, 2026-12-23.
+Updated in every task. Last update: Task 04, 2026-12-24.
 
-## Built now
+## Parts
 
-| Component | Folder | What it does today |
+| Part | Folder | What it does |
 |---|---|---|
-| Web app (Next.js) | `frontend` | Home page shows the API status. One placeholder page per route. |
-| API (FastAPI) | `backend/app` | `GET /health` returns status, app name and version. |
-| Worker (Python) | `backend/app/worker` | Starts, logs and waits. Shares the API's code and settings. |
-| Database (Supabase Postgres) | `supabase` | Full schema with Row Level Security (RLS) and demo data. See [schema.md](schema.md). |
+| Web app (Next.js) | `frontend` | All screens, for every role |
+| API (FastAPI) | `backend/app` | Every rule and permission. The only thing the web app talks to, apart from renewing its session |
+| Worker (Python) | `backend/app/worker` | Reminders, WhatsApp sending, invoices, calendar, documents |
+| Database (Supabase Postgres) | `supabase` | Data and access rules. See [schema.md](schema.md) |
+| Supabase Auth and Storage | – | Logins and authenticator codes; gym logos in the private bucket `gym-files` |
+| Gemini | – | The assistant's answers and search. Only made-up data so far |
+| Meta WhatsApp | – | Written but switched off. `WHATSAPP_MODE=fake` sends nothing |
 
-No page or endpoint uses the database yet; only the tests do.
-
-### Folder structure
+### Folders
 
 ```text
-frontend/app/         pages, grouped by role
-frontend/lib/         config.ts (settings), api.ts (API client)
-backend/app/core/     config, db (working); auth, tenancy, permissions (empty)
-backend/app/modules/  one empty package per business area
-backend/app/worker/   scheduler, sender, ingestion (skeletons)
-backend/tests/        unit, api, tenant_isolation
-supabase/migrations/  the schema, in order
-supabase/seed.sql     demo data for development
-supabase/tests/       empty; database tests are in backend/tests/tenant_isolation
-docs/                 all documentation; task reports in reports/
+frontend/app/          pages: login, admin (superadmin), join (poster form), [gym] (everything else)
+frontend/components/   shared parts; ui.tsx is the design kit
+frontend/lib/          API client, session, formats, types
+frontend/e2e/          browser tests at phone width
+backend/app/core/      settings, sign-in tokens, access checks, errors, limits, logs, encryption, storage
+backend/app/modules/   one folder per business area, each with its endpoints
+backend/app/worker/    the worker's jobs
+backend/scripts/       create_test_accounts (development only)
+backend/tests/         api (real requests), tenant_isolation (database rules)
+supabase/migrations/   the schema, in order
+docs/                  all documentation; task reports in reports/
 ```
 
-### Web routes
+### API modules
 
-| Role | Routes |
+| Module | Contents |
 |---|---|
-| Superadmin | `/admin` |
-| Owner and staff | `/dashboard` `/members` `/fees` `/schedule` `/messages` `/settings` |
-| Coach | `/coach/schedule` |
-| Member | `/me` `/book` `/chat` |
-| Public | `/` `/join/[gymCode]` |
+| accounts | Sign-in, own password, temporary passwords |
+| gyms | `admin` (superadmin), `router` (profile, settings), `staff` |
+| plans, members, fees | Plans; members, portal and import; renewals, payments, freezes, receipts, cash |
+| whatsapp | `admin` (connection), `webhook` (from Meta), `router` (messages and rules), `messages` (texts), `meta` (real and practice sender) |
+| signup | Poster, public form, approval |
+| coaches, booking | Hours, days off, assigned trainers; calendar and training bookings |
+| reports | Owner dashboard, superadmin analytics |
+| assistant | `ai` (provider), `documents`, `knowledge` (search), `tools` (fixed questions), `router` (chat) |
 
-Role folders such as `(gym)` do not appear in the URL, so two roles cannot share a path.
-No route is protected yet.
+### Web addresses
 
-### How a request flows
+| Who | Pages |
+|---|---|
+| Everyone | `/login` `/login/code` `/change-password` `/join/<code>` |
+| Superadmin | `/admin/gyms` `/admin/gyms/<id>` `/admin/analytics` |
+| Owner | `/<gym>/dashboard` `members` `fees` `schedule` `messages` `assistant` `settings` |
+| Staff | The same without `assistant` and `settings` |
+| Coach | `/<gym>/coach/schedule` |
+| Member | `/<gym>/me` `book` `chat` |
 
-1. The browser opens the home page.
-2. `lib/api.ts` calls `/health` at `NEXT_PUBLIC_API_URL`.
-3. The API allows browser calls only from the addresses in `CORS_ORIGINS`.
-4. The page shows the result, or a plain error if the API cannot be reached.
+## How a request works
 
-### How a database transaction works
+1. The person signs in through the API. The browser keeps the session and sends its token each time.
+2. The API verifies the token and opens a transaction as `repdesk_api`, which cannot skip the access rules.
+3. The database finds the person, their gym and their role. The gym in the address must match.
+4. The endpoint's type (`Owner`, `Desk`, `Coach`, `Member`...) refuses other roles, people who must still set
+   their own password, and suspended gyms.
+5. Row Level Security limits every query to what that person may see. Everything is saved together or not at all.
 
-1. `transaction(user_id, gym_id)` in `app/core/db.py` opens a transaction as `repdesk_api`.
-2. It tells the database who the user is and which gym they are in, for that transaction only.
-3. The database looks up their role and applies RLS to every query.
+A new endpoint fails `test_access.py` until its roles are listed there.
 
-### Env variables (names only)
+## The worker
 
-| File | Names | Read in |
-|---|---|---|
-| `backend/.env` | `APP_NAME` `APP_VERSION` `APP_ENV` `APP_TIMEZONE` `API_PORT` `CORS_ORIGINS` `SUPABASE_URL` `SUPABASE_PUBLISHABLE_KEY` `SUPABASE_SECRET_KEY` `DATABASE_URL` | `app/core/config.py` |
-| `frontend/.env.local` | `NEXT_PUBLIC_APP_NAME` `NEXT_PUBLIC_APP_VERSION` `NEXT_PUBLIC_API_URL` `NEXT_PUBLIC_SUPABASE_URL` `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `lib/config.ts` |
+Every 5 seconds: sends waiting messages, processes one document. Every minute: invoices, calendar (finishes
+and releases sessions, fills assigned trainers' slots 30 days ahead), expired signups, reminders. It connects
+as `repdesk_worker`, which serves all gyms but can only read and change what its jobs need. Jobs can be
+repeated safely, and rows are claimed so that two workers never do the same one.
 
-`SUPABASE_SECRET_KEY` and `DATABASE_URL` belong to the API only and must never reach the web app.
+## The assistant
 
-## Planned (from the scope, not built)
+1. The question goes to the model with a list of fixed, read-only tools for that role.
+2. A tool runs as the signed-in person, so the database refuses anything they may not see. Members' tools take
+   no member id.
+3. Gym documents are split into pieces of about 1,200 characters, and the five closest to the question are used.
+4. Limits: 30 questions a person a day, 2 million tokens a gym a month, 100 document changes a gym a day.
 
-- **Supabase:** Auth, Storage and vector search. The `vector` extension is on, but nothing uses it yet.
-- **Gym addresses:** each gym page will start with the gym slug, such as `/iron-house/dashboard`.
-- **Owner assistant:** its own `/assistant` page, separate from the member `/chat`.
-- **Signed-in requests:** the user signs in with Supabase Auth, and the web app sends the token to
-  the API. The API verifies it, finds the gym and role, checks permission, and runs the query as a
-  restricted database role so RLS enforces the same limits.
-- **Worker:** schedules reminders, sends queued WhatsApp messages from a Postgres outbox, and
-  processes documents.
-- **WhatsApp Cloud API:** one sender number per gym.
-- **Assistant:** a swappable AI provider, used only through the API.
+Another provider means one new class in `ai.py`. Another embedding model also means processing all documents
+again.
+
+## Env variables (names only)
+
+| File | Names |
+|---|---|
+| `backend/.env` | `APP_NAME` `APP_VERSION` `APP_ENV` `APP_TIMEZONE` `API_PORT` `CORS_ORIGINS` `SUPABASE_URL` `SUPABASE_PUBLISHABLE_KEY` `SUPABASE_SECRET_KEY` `DATABASE_URL` `WORKER_DATABASE_URL` `ENCRYPTION_KEY` `API_URL` `WEB_URL` `WHATSAPP_MODE` `AI_PROVIDER` `AI_API_KEY` `AI_CHAT_MODEL` `AI_EMBEDDING_MODEL` `TEST_ACCOUNT_PASSWORD` |
+| `frontend/.env.local` | `NEXT_PUBLIC_APP_NAME` `NEXT_PUBLIC_APP_VERSION` `NEXT_PUBLIC_API_URL` `NEXT_PUBLIC_SUPABASE_URL` `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` |
+
+Everything in `backend/.env` stays out of the web app. Losing `ENCRYPTION_KEY` means connecting every gym's
+WhatsApp again.
+
+## Packages added in Task 04
+
+| Package | Why |
+|---|---|
+| httpx2 | Calls to Supabase, Meta and Gemini |
+| pyjwt[crypto] | Checks sign-in tokens; encrypts WhatsApp secrets |
+| openpyxl | Reads Excel files for import |
+| pypdf, python-docx | Read the assistant's documents |
+| python-multipart | File uploads |
+| @supabase/supabase-js | Keeps the browser session and authenticator codes |
+| qrcode.react | Poster and counter QR codes |
+| @playwright/test | Browser tests |
 
 ## Decisions
 
@@ -84,7 +114,7 @@ No route is protected yet.
 | 2026-12-22 | TypeScript 6.0.3 and ESLint 9.39.5, not the latest | Next.js 16.5.3's lint config and its plugins do not declare support for newer ones |
 | 2026-12-22 | The API starts with `python -m app.main` | It runs uvicorn using `API_PORT`, so the port is set in one place |
 | 2026-12-22 | Ruff, pytest and Vitest for lint and tests | Few dependencies; the home page is checked in a real browser |
-| 2026-12-22 | SQLAlchemy, the Postgres driver and the Supabase client are not installed yet | Nothing uses them until later tasks |
+| 2026-12-22 | SQLAlchemy, the Postgres driver and the Supabase client were not installed at first | Nothing used them until later tasks |
 | 2026-12-22 | No CI, Docker, README or root `.env.example`, though the scope lists them | Task 01 excludes them |
 | 2026-12-22 | `agentRules` and `experimental.agentUpgrade` are off in `next.config.ts` | `next dev` otherwise writes an `AGENTS.md` outside `docs/`. This also turns off Next.js upgrade reminders, including security ones |
 | 2026-12-23 | The web app is in `frontend/` and the API and worker are in `backend/` | Requested in Task 02 to separate the two. This differs from the scope, which puts both under an `apps` folder |
@@ -98,3 +128,12 @@ No route is protected yet.
 | 2026-12-23 | Database tests are in pytest, not `supabase/tests` | They connect as the real API role and need no Docker |
 | 2026-12-23 | SQLAlchemy 2.1.10 and psycopg 3.3.10 added | The API now has a database connection |
 | 2026-12-23 | `README.md` stays in the main folder | It is the repository's front page |
+| 2026-12-23 | The assistant will use Gemini for now: `gemini-3.5-flash-lite` for chat and `gemini-embedding-2` for embeddings | Both are stable, and the chat model is low cost and supports function calling. Set in `backend/.env`, because the provider may change |
+| 2026-12-23 | Signing in goes through the API, which checks limits and passes the session to the browser | Supabase alone cannot count wrong passwords per account as decided |
+| 2026-12-23 | Every permission is checked twice: by the endpoint's type and by the database | A mistake in one is caught by the other |
+| 2026-12-23 | Lists and totals use one database view, `member_overview` | Numbers on the dashboard always match the lists behind them |
+| 2026-12-23 | Slow work (AI answers, reading files) does not hold a database connection | Supabase's pooler allows only 15 |
+| 2026-12-23 | Uploaded documents keep their text, not the file | Less private data to store. The storage bucket holds logos only |
+| 2026-12-24 | `member_overview` works out all members together | One by one took over a minute with 2,000 members, now 0.2 seconds |
+
+More decisions are in [decisions.md](decisions.md) and [progress.md](progress.md).
