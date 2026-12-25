@@ -391,5 +391,7 @@ def test_overlapping_bookings_are_refused(db):
     db.refused(sql, "sessions_coach_no_overlap", c=COACH, m=MEMBER_2, **late)
     db.refused(sql, "sessions_member_no_overlap", c=other_coach, m=MEMBER, **late)
     db.run(sql, c=COACH, m=MEMBER_2, **after)
-    db.run("update sessions set status = 'cancelled' where starts_at = :s", s=slot["s"])
+    db.run(
+        "select app.cancel_sessions(id, null, null) from sessions where starts_at = :s", s=slot["s"]
+    )
     db.run(sql, c=COACH, m=MEMBER_2, **slot)

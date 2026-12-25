@@ -21,7 +21,7 @@ Applied migrations are never edited. A change goes in a new file.
 | Import | `import_batches` `import_rows` |
 | WhatsApp | `meta_apps` `whatsapp_accounts` `message_templates` `reminder_rules` `outbox` `inbound_messages` `message_events` |
 | Signup | `signup_links` `signup_requests` |
-| Schedule | `coach_availability` `coach_time_off` `trainer_assignments` `training_requests` `booking_series` `sessions` |
+| Schedule | `coach_availability` `coach_time_off` `trainer_assignments` `training_requests` `booking_series` `sessions` `session_changes` |
 | Assistant | `documents` `chunks` `chat_threads` `chat_messages` |
 | Audit | `audit_log` |
 | Limits | `rate_limits` |
@@ -70,14 +70,28 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 - A coach or a member cannot have two overlapping sessions in a gym. Cancelled sessions do not count.
 - `completed` only means the time has passed. `conducted_at` means the coach confirmed the session took place.
   Only its own coach can set it, once the session has ended, and never on a cancelled session.
+- `missed_at` follows the same rules as `conducted_at`, and a session can have only one of them.
+- Moving, cancelling or changing the coach of a session works only through functions. The API role cannot update
+  the table. Every change and request is kept in `session_changes`, with the note, the person and their role.
+- Coach and member ask each other for a new time. The desk changes it at once. For someone without a login, the
+  desk answers. A request ends at the cut-off before the old or the new time, whichever is first.
+- A member can reschedule a coming session once, counted when the coach accepts. The cut-off binds coach and member.
+- A missed session can be rescheduled once in total. That adds a session whose `rescheduled_from` points to it.
+- When the coach or gym cancels, `sessions.replacement` becomes `owed` until `replacement_until`, or `lost` if no
+  free time is left. When the member cancels it is `none`. Freezes and ended daily slots owe nothing.
+- Only the owner can move a member to another coach. The approval, bookings, daily slots, coming sessions and owed
+  replacements move together, without a fee.
+- The new day is within the approved month, or within the booking's dates if it has no approval, or within 30
+  days for a daily slot. It is never past the membership plus grace, or on a frozen day.
 - Where training has a separate fee, a new booking or session needs an approved request for the same member and
   coach that covers its dates and is fully paid. The fee mode is read from `gym_settings`, not from the caller.
 - Only the owner can approve or reject. Approval needs full payment after any discount. The month starts that
   day, or the day after the month already approved with that coach.
+- No new request for a coach while a month with them is approved, except in its last 7 days.
 - There is one open request per member and coach. After a paid request is rejected, no new one can be made for
   that coach, but the owner can still approve the old one.
 - Rejecting removes the fee only if nothing was paid.
-- A session booked under an approval can move only inside that month, with the same coach. A cancelled session
+- A session booked under an approval can move only inside that month. A cancelled session
   cannot be booked again. Only the system adds daily slots.
 
 **Import**
@@ -105,6 +119,9 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 | 0023 faster_overview | The two views, fast enough for 2,000 members |
 | 0025 conducted_sessions | `sessions.conducted_at`, set only through `app.mark_conducted` |
 | 0026 training_approval | `training_requests`, its functions, and the checks on new bookings and sessions |
+| 0027 missed_sessions | `sessions.missed_at` and `rescheduled_from`, set only through functions |
+| 0028 reschedule_cancel | `session_changes`, owed replacements, requests between coach and member, change of coach |
+| 0029 fee_and_hours | One fee per approved month, weekly hours only through the own coach profile, one old booking approved |
 
 `password_setup_links` is no longer used: there are no links.
 
@@ -144,10 +161,13 @@ R = read, A = add, E = edit, D = delete, – = none. **S** = superadmin, only wh
 | inbound_messages | – | – | – | – | – |
 | signup_links | R | R A E | R | – | – |
 | signup_requests | – | R E | R E | – | – |
-| coach_availability, coach_time_off | – | R A E D | R A E D | R; A E D own | R |
+| coach_availability | – | R; A E D own profile | R; A E D own profile | R; A E D own | R |
+| coach_time_off | – | R A E D | R A E D | R; A E D own | R |
 | trainer_assignments | – | R A E | R A E | R own | R own |
 | training_requests | – | Functions only: see all, request, approve, reject | Functions only: see all, request | Functions only: see own, no amounts | Functions only: see own, request |
-| booking_series, sessions | – | R A E | R A E | R A E own clients | R A own, cancel |
+| booking_series | – | R A E | R A E | R A E own clients | R A own, cancel |
+| sessions | – | R A; functions: reschedule, cancel, change coach | R A; functions: reschedule, cancel | R A own clients; functions: ask, answer, cancel | R A own; functions: ask, answer, cancel |
+| session_changes | – | Functions only: see all | Functions only: see all | Functions only: see own | Functions only: see own |
 | documents, chunks | – | R A E D | – | – | R |
 | chat_threads, chat_messages | – | R A own | – | – | R A own |
 | audit_log | R A | R own gym, A | A | A | A |

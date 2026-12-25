@@ -1,10 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 
 from app.core import db
 from app.core.errors import AppError, database_error
@@ -20,20 +21,51 @@ WEEK = [1, 2, 3, 4, 5, 6, 7]
 
 def make_coach(api, coach_type="personal", fee=5000, hours=("09:00", "17:00")) -> str:
     """A new coach who works every day, so tests side by side never share one."""
-    coach = str(uuid4())
+    coach, user, gym = str(uuid4()), str(uuid4()), seed_id(f"{GYM_A}:gym")
     api.as_user("owner")
     api.sql(
-        "insert into coaches (id, gym_id, branch_id, display_name, coach_type, monthly_pt_fee)"
-        " select :id, id, (select id from branches where gym_id = gyms.id limit 1), 'Test Coach',"
-        " :type, :fee from gyms where id = :gym",
+        "insert into users (id, full_name, email) values (:id, 'Test Coach', :email)",
+        id=user,
+        email=f"{user}@example.com",
+    )
+    api.sql(
+        "insert into gym_users (gym_id, user_id, role) values (:gym, :id, 'coach')",
+        gym=gym,
+        id=user,
+    )
+    api.sql(
+        "insert into coaches (id, gym_id, branch_id, user_id, display_name, coach_type,"
+        " monthly_pt_fee) select :id, id, (select id from branches where gym_id = gyms.id limit 1),"
+        " :user, 'Test Coach', :type, :fee from gyms where id = :gym",
         id=coach,
+        user=user,
         type=coach_type,
         fee=fee,
-        gym=seed_id(f"{GYM_A}:gym"),
+        gym=gym,
     )
-    days = [{"weekday": d, "start_time": hours[0], "end_time": hours[1]} for d in WEEK]
-    api.put("staff", f"{G}/coaches/{coach}/week", {"hours": days}, 204)
+    set_hours(api, coach, WEEK, *hours)
     return coach
+
+
+def set_hours(api, coach, weekdays, start="09:00", end="17:00") -> None:
+    """Only coaches set their hours. A test coach's login is switched on just for that."""
+    login = "update gym_users set is_active = :on where user_id = :user"
+    api.as_user("owner")
+    user = api.value("select user_id from coaches where id = :id", id=coach)
+    api.sql(login, on=True, user=user)
+    api.sql("select set_config('app.user_id', :user, true)", user=str(user))
+    api.sql("delete from coach_availability where coach_id = :id", id=coach)
+    api.sql(
+        "insert into coach_availability (gym_id, branch_id, coach_id, weekday, start_time,"
+        " end_time) select gym_id, branch_id, id, unnest(cast(:days as integer[])),"
+        " cast(:start as time), cast(:end as time) from coaches where id = :id",
+        id=coach,
+        days=list(weekdays),
+        start=start,
+        end=end,
+    )
+    api.as_user("owner")
+    api.sql(login, on=False, user=user)
 
 
 def make_member(api, pays=True, starts=None, **plan) -> str:
@@ -108,6 +140,18 @@ def test_booking_takes_every_day_and_adds_no_second_fee(api):
     book(api, "staff", **body)  # a retry
     assert len(sessions(api, coach=coach)) == 7
     assert balance(api, member) == 0
+
+
+def test_the_list_shows_the_first_real_session(api):
+    """A booking for Mondays that starts on a Friday has no session that Friday."""
+    coach, member = make_coach(api), make_member(api)
+    approve(api, coach, member)
+    first = TOMORROW + timedelta(days=2)
+    made = book(api, "staff", **slot(coach, member, weekdays=[first.isoweekday()]))["id"]
+    [listed] = [b for b in api.get("staff", f"{G}/bookings") if b["id"] == made]
+    assert listed["starts_on"] == str(TOMORROW)
+    assert datetime.fromisoformat(listed["first_session"]) == at(first, booking.time(10))
+    assert [s["starts_at"] for s in sessions(api, coach=coach)] == [listed["first_session"]]
 
 
 def test_clashes_are_listed_and_nothing_is_booked_until_they_are_dropped(api):
@@ -258,14 +302,21 @@ def test_coach_sees_and_books_only_their_own_clients(api):
 LONG_AGO = 400 * 24 * 60
 
 
+def clear(api, where: str, **params) -> None:
+    """Frees coming sessions. Direct updates are refused, so this uses the function for a freeze."""
+    api.as_user("staff")
+    api.sql(
+        "select app.release_sessions(member_id, null, day, day) from (select distinct member_id,"
+        " app.local_day(starts_at) as day from sessions where status = 'booked'"
+        f" and starts_at > now() and {where}) d",
+        **params,
+    )
+
+
 def demo_session(api, minutes_ago: int) -> str:
     """A one-hour session of the demo coach and member that started this long ago."""
-    api.as_user("owner")
     # Make room among the real sessions of today. Rolled back like everything else.
-    api.sql(
-        "update sessions set status = 'cancelled'"
-        " where ends_at > now() and starts_at < now() + interval '1 day'"
-    )
+    clear(api, "starts_at < now() + interval '1 day'")
     with without_approvals(api):
         made = api.value(
             "insert into sessions (gym_id, branch_id, coach_id, member_id, starts_at, ends_at)"
@@ -304,8 +355,8 @@ def test_only_an_ended_session_of_your_own_can_be_marked(api):
         session = demo_session(api, started)
         refused = api.post("coach", f"{G}/sessions/{session}/conducted", expect=409)
         assert "has ended" in refused["message"]
-    cancelled = demo_session(api, LONG_AGO)
-    api.sql("update sessions set status = 'cancelled' where id = :id", id=cancelled)
+    cancelled = demo_session(api, -60)
+    api.post("staff", f"{G}/sessions/{cancelled}/cancel", expect=204)
     api.post("coach", f"{G}/sessions/{cancelled}/conducted", expect=409)
     other = make_coach(api)
     client = make_member(api)
@@ -320,8 +371,7 @@ def test_the_days_a_member_can_choose_follow_the_coachs_hours(api):
     approve(api, coach, member)
 
     def days_open(*weekdays):
-        hours = [{"weekday": d, "start_time": "09:00", "end_time": "17:00"} for d in weekdays]
-        api.put("staff", f"{G}/coaches/{coach}/week", {"hours": hours}, 204)
+        set_hours(api, coach, weekdays)
         params = {"member_id": member}
         coaches = api.get("staff", f"{G}/booking/options", params=params)["coaches"]
         return [h["weekday"] for c in coaches if c["id"] == coach for h in c["hours"]]
@@ -332,20 +382,81 @@ def test_the_days_a_member_can_choose_follow_the_coachs_hours(api):
     assert len(sessions(api, coach=coach)) == 3
 
 
+def test_only_the_coach_sets_their_hours(api):
+    mine, other = str(seed_id(f"{GYM_A}:coach")), make_coach(api)
+    hours = {"hours": [{"weekday": 2, "start_time": "07:00", "end_time": "11:00"}]}
+    week = f"{G}/coaches/{mine}/week"
+    before = api.get("coach", week)["hours"]
+    for person in ("owner", "staff"):
+        assert not api.get(person, week)["can_edit"]
+        assert "Only the coach" in api.put(person, week, hours, 403)["message"]
+    api.put("member", week, hours, 403)
+    api.put("coach", f"{G}/coaches/{other}/week", hours, 404)
+
+    # Direct calls to the database, without the API's checks.
+    add = (
+        "insert into coach_availability (gym_id, branch_id, coach_id, weekday, start_time,"
+        " end_time) values (:gym, :branch, :id, 2, '18:00', '19:00')"
+    )
+    gym, branch = seed_id(f"{GYM_A}:gym"), seed_id(f"{GYM_A}:branch")
+    for person, coach in (
+        ("owner", mine),
+        ("staff", mine),
+        ("member_user", mine),
+        ("coach_user", other),
+    ):
+        api.as_user(person)
+        savepoint = api.conn.begin_nested()
+        with pytest.raises(DBAPIError, match="row-level security"):
+            api.sql(add, gym=gym, branch=branch, id=coach)
+        savepoint.rollback()
+        for change in (
+            "update coach_availability set end_time = '23:00' where coach_id = :id",
+            "delete from coach_availability where coach_id = :id",
+        ):
+            assert api.sql(change, id=coach).rowcount == 0
+    api.as_user("owner")
+    savepoint = api.conn.begin_nested()
+    with pytest.raises(DBAPIError, match="permission denied"):
+        api.sql("update coaches set user_id = app.user_id() where id = :id", id=other)
+    savepoint.rollback()
+    assert api.get("staff", week)["hours"] == before
+
+    assert api.get("coach", week)["can_edit"]
+    api.put("coach", week, hours, 204)
+    assert [h["weekday"] for h in api.get("owner", week)["hours"]] == [2]
+    # Days off stay open to the coach, the owner and staff.
+    off = {"starts_at": at(TOMORROW, booking.time()).isoformat()}
+    off["ends_at"] = at(TOMORROW + timedelta(days=1), booking.time()).isoformat()
+    for person in ("coach", "owner", "staff"):
+        api.post(person, f"{G}/coaches/{mine}/time-off", off, 201)
+
+
+def test_an_owner_who_also_coaches_sets_only_their_own_hours(api):
+    me = api.get("owner", "/auth/me")["user_id"]
+    body = {"user_id": me, "display_name": "Test Owner Coach", "coach_type": "both"}
+    own = api.post("owner", f"{G}/coaches", body | {"monthly_pt_fee": 1000}, 201)["id"]
+    hours = {"hours": [{"weekday": 3, "start_time": "07:00", "end_time": "11:00"}]}
+    api.put("owner", f"{G}/coaches/{own}/week", hours, 204)
+    assert api.get("owner", f"{G}/coaches/{own}/week")["can_edit"]
+    api.put("staff", f"{G}/coaches/{own}/week", hours, 403)
+    api.put("owner", f"{G}/coaches/{seed_id(f'{GYM_A}:coach')}/week", hours, 403)
+
+
 def test_time_off_lists_booked_sessions_which_can_be_moved(api):
-    """An older booking, so it can still move to another coach."""
-    coach, second = make_coach(api), make_coach(api)
+    coach = make_coach(api)
     with without_approvals(api):
         book(api, "staff", **slot(coach, make_member(api, includes_pt=True)))
     day = {"starts_at": at(TOMORROW, booking.time()).isoformat()}
     day["ends_at"] = at(TOMORROW + timedelta(days=1), booking.time()).isoformat()
     [hit] = api.post("staff", f"{G}/coaches/{coach}/time-off", day, 201)
-    move = f"{G}/sessions/{hit['id']}/move"
-    noon = at(TOMORROW, booking.time(12)).isoformat()
-    refused = api.post("staff", move, {"coach_id": coach, "starts_at": noon}, 409)
+    move = f"{G}/sessions/{hit['id']}/reschedule"
+    refused = api.post("staff", move, {"starts_at": day["starts_at"][:11] + "12:00:00+05:00"}, 409)
     assert "day off" in refused["message"]
-    api.post("staff", move, {"coach_id": second, "starts_at": noon}, 204)
-    assert [s["id"] for s in sessions(api, coach=second)] == [hit["id"]]
+    noon = at(TOMORROW + timedelta(days=1), booking.time(12))
+    assert api.post("staff", move, {"starts_at": noon.isoformat()})["applied"]
+    [moved] = [s for s in sessions(api, coach=coach) if s["id"] == hit["id"]]
+    assert datetime.fromisoformat(moved["starts_at"]) == noon
     off = api.get("staff", f"{G}/coaches/{coach}/week")["time_off"]
     api.call("DELETE", "staff", f"{G}/coaches/{coach}/time-off/{off[0]['id']}", 204)
 
@@ -382,17 +493,21 @@ def test_100_people_at_once_get_one_booking(auth_ids, monkeypatch):
     login = auth_ids.get("messages-owner@test.example.com")
     if not login:
         pytest.skip("Run scripts.create_test_accounts first")
-    token, coach = {"sub": str(login)}, str(uuid4())
+    token = {"sub": str(login)}
     members = [str(uuid4()) for _ in range(100)]
     with open_context(token, "test-messages") as ctx:
         branch = ctx.value("select id from branches where gym_id = :gym")
         plan = ctx.value("select id from plans where gym_id = :gym")
-        ctx.run(
-            "insert into coaches (id, gym_id, branch_id, display_name, coach_type, monthly_pt_fee)"
-            " values (:id, :gym, :branch, 'Test Coach', 'personal', 0)",
-            id=coach,
+        # The owner is the coach here, because only coaches set their hours.
+        coach = ctx.value(
+            "insert into coaches"
+            " (gym_id, branch_id, user_id, display_name, coach_type, monthly_pt_fee)"
+            " values (:gym, :branch, :me, 'Test Coach', 'personal', 0)"
+            " on conflict (gym_id, user_id) do update set is_active = true returning id",
             branch=branch,
+            me=ctx.user_id,
         )
+        ctx.run("delete from coach_availability where coach_id = :id", id=coach)
         ctx.run(
             "insert into coach_availability"
             " (gym_id, branch_id, coach_id, weekday, start_time, end_time)"
@@ -417,7 +532,8 @@ def test_100_people_at_once_get_one_booking(auth_ids, monkeypatch):
         # A coach without a fee: nothing to pay, so the owner can approve at once.
         ctx.run("select app.request_training(i, :coach) " + ids, ids=members, coach=coach)
         ctx.run(
-            "select app.approve_training(id) from app.training_list() where coach_id = :coach",
+            "select app.approve_training(id) from app.training_list()"
+            " where coach_id = :coach and status = 'waiting_approval'",
             coach=coach,
         )
 
@@ -444,12 +560,13 @@ def test_100_people_at_once_get_one_booking(auth_ids, monkeypatch):
 
 def clean_up(token, coach, members) -> list[dict]:
     with open_context(token, "test-messages") as ctx:
-        booked = ctx.all("select id, series_id from sessions where coach_id = :id", id=coach)
+        ids = [UUID(member) for member in members]
+        booked = ctx.all("select id, series_id from sessions where member_id = any(:ids)", ids=ids)
         for session in booked:
             booking.cancel_booking(ctx, session["series_id"])
         ctx.run("update coaches set is_active = false where gym_id = :gym and id = :id", id=coach)
         ctx.run(
             "update members set archived_at = now() where gym_id = :gym and id = any(:ids)",
-            ids=[UUID(member) for member in members],
+            ids=ids,
         )
     return booked

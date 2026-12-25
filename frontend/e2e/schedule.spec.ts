@@ -25,11 +25,12 @@ async function payDues(page: Page, name: string) {
 
 /** The member's month with the coach. It lasts a month, so most runs find it already approved. */
 async function approveTraining(member: Page) {
-  await expect(member.getByRole("button", { name: "Request training" })).toBeVisible();
+  await expect(member.getByRole("heading", { name: "Request a personal trainer" })).toBeVisible();
   await expect(member.getByText("Loading…")).toHaveCount(0);
   if (await approvedCoach(member).count()) return;
   if ((await member.getByText(/^Waiting for/).count()) === 0) {
     await member.getByRole("button", { name: "Request training" }).click();
+    await member.getByRole("button", { name: "Add Rs 6,000 and request" }).click();
     await expect(member.getByText(/^Waiting for/)).toBeVisible();
   }
   await expect(member.getByText("Booking opens once")).toBeVisible();
@@ -49,6 +50,17 @@ async function approveTraining(member: Page) {
   await expect(row.getByText("Approved", { exact: true }).first()).toBeVisible();
   await owner.close();
   await member.reload();
+}
+
+/** Left over if an earlier run stopped half way. */
+async function cancelBookings(page: Page) {
+  await expect(page.getByText("Loading…")).toHaveCount(0);
+  while (await page.getByRole("button", { name: "Cancel booking" }).count()) {
+    const count = await page.getByRole("button", { name: "Cancel booking" }).count();
+    await page.getByRole("button", { name: "Cancel booking" }).first().click();
+    await page.getByRole("button", { name: "Cancel all remaining" }).click();
+    await expect(page.getByRole("button", { name: "Cancel booking" })).toHaveCount(count - 1);
+  }
 }
 
 test("coach sets hours, a member books and cancels, staff see the calendar", async ({ page }) => {
@@ -73,15 +85,10 @@ test("coach sets hours, a member books and cancels, staff see the calendar", asy
   await signIn(page, "0300 0000003");
   await page.waitForURL("**/me");
   await page.goto(`${GYM}/book`);
-  // Left over if an earlier run stopped half way.
   await approveTraining(page);
   await expect(approvedCoach(page)).toBeVisible();
   await expect(page.getByText("Loading…")).toHaveCount(0);
-  while (await page.getByRole("button", { name: "Cancel booking" }).count()) {
-    const count = await page.getByRole("button", { name: "Cancel booking" }).count();
-    await page.getByRole("button", { name: "Cancel booking" }).first().click();
-    await expect(page.getByRole("button", { name: "Cancel booking" })).toHaveCount(count - 1);
-  }
+  await cancelBookings(page);
   await page.getByRole("button", { name: "Tue", exact: true }).click();
   await page.getByRole("button", { name: "Thu", exact: true }).click();
   await page.getByLabel("Time").selectOption("14:00");
@@ -108,8 +115,13 @@ test("coach sets hours, a member books and cancels, staff see the calendar", asy
     await expect(desk.getByText("Loading…")).toHaveCount(0);
     await fitsPhone(desk);
   }
+  await expect(desk.getByText("Only the coach can change these hours")).toBeVisible();
+  await expect(desk.getByRole("button", { name: "Save hours" })).toHaveCount(0);
+  await expect(desk.getByRole("button", { name: "Add time off" })).toBeVisible();
 
   await page.getByRole("button", { name: "Cancel booking" }).click();
+  await expect(page.getByText("No replacement is owed for sessions you cancel yourself.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel all remaining" }).click();
   await expect(page.getByText("No running bookings.")).toBeVisible();
   await expect(page.getByText("You have no sessions booked.")).toBeVisible();
 });
@@ -135,6 +147,13 @@ test("a coach marks an ended session as conducted, without a popup, and sees any
     ends_at: `${date}T00:01:00+05:00`,
     status: "completed",
     conducted_at: null as string | null,
+    missed_at: null as string | null,
+    moved_to: null as string | null,
+    replaces: null as string | null,
+    reschedule_until: null as string | null,
+    replacement: null,
+    replacement_until: null,
+    changes: [],
   };
   const ahead = {
     ...ended,
@@ -158,6 +177,7 @@ test("a coach marks an ended session as conducted, without a popup, and sees any
   await expect(page.getByRole("button", { name: "Mark as conducted" })).toHaveCount(1);
   await item.getByRole("button", { name: "Mark as conducted" }).click();
   await expect(item.getByRole("alert")).toHaveText("Not now.");
+  await expect(item.getByText("Ended", { exact: true })).toBeVisible();
   works = true;
   await item.getByRole("button", { name: "Mark as conducted" }).click();
   await expect(item.getByText("Conducted", { exact: true })).toBeVisible();
@@ -190,6 +210,13 @@ test("a member can choose every day the coach works, and reads why the others ar
   for (const name of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) await choice(name).click();
   await expect(page.getByRole("button", { pressed: true })).toHaveCount(7);
   await expect(page.getByText("only works on")).toHaveCount(0);
+  // The first day is tomorrow. Without its weekday, the form says when the first session really is.
+  await expect(page.getByText("First session:")).toHaveCount(0);
+  const inDays = (n: number) =>
+    new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-GB", { weekday: "short", timeZone: "Asia/Karachi" });
+  await choice(inDays(1)).click();
+  await expect(page.getByText(`First session: ${inDays(2)}`)).toBeVisible();
+  await choice(inDays(1)).click();
   await expect(page.getByRole("button", { name: "Check these days" })).toBeEnabled();
   await fitsPhone(page);
 });
@@ -219,6 +246,9 @@ test("training needs payment and the owner's approval before anyone can book it"
   await page.getByLabel("Personal trainer").selectOption({ label: "Test Coach · Rs 6,000" });
   await fitsPhone(page);
   await page.getByRole("button", { name: "Request training" }).click();
+  await expect(page.getByText("Rs 6,000 is added to the dues now.")).toBeVisible();
+  await fitsPhone(page);
+  await page.getByRole("button", { name: "Add Rs 6,000 and request" }).click();
   const row = (on: Page) => on.getByRole("listitem").filter({ hasText: name });
   await expect(row(page).getByText("Waiting for payment")).toBeVisible();
   await page.getByRole("button", { name: "Book training" }).click();
@@ -265,5 +295,167 @@ test("training needs payment and the owner's approval before anyone can book it"
 
   await page.getByRole("button", { name: "Bookings" }).click();
   await row(page).getByRole("button", { name: "Cancel booking" }).click();
+  await expect(page.getByRole("dialog")).toContainText("owed to the member until");
+  await page.getByRole("button", { name: "Cancel all remaining" }).click();
   await expect(row(page)).toHaveCount(0);
+});
+
+// Replies are simulated, because a session that has ended cannot be booked. The API tests use the real rules.
+for (const [role, login, home] of [
+  ["coach", "coach@test.example.com", "/coach/schedule"],
+  ["member", "0300 0000003", "/book"],
+] as const) {
+  test(`a missed session is shown and rescheduled once by the ${role}, without a popup`, async ({ page }) => {
+    let popups = 0;
+    page.on("dialog", (dialog) => {
+      popups += 1;
+      return dialog.dismiss();
+    });
+    const date = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
+    const missed = {
+      id: "00000000-0000-4000-8000-000000000001",
+      coach_id: "c",
+      coach_name: "Test Coach",
+      member_id: "m",
+      member_name: "Past Client",
+      series_id: null,
+      assignment_id: null,
+      starts_at: `${date}T00:00:00+05:00`,
+      ends_at: `${date}T00:01:00+05:00`,
+      status: "completed",
+      conducted_at: null as string | null,
+      missed_at: (role === "member" ? `${date}T00:02:00+05:00` : null) as string | null,
+      moved_to: null as string | null,
+      replaces: null as string | null,
+      reschedule_until: (role === "member" ? date : null) as string | null,
+      replacement: null,
+      replacement_until: null,
+      changes: [] as object[],
+    };
+    await page.route("**/sessions?*", (route) => route.fulfill({ json: [missed] }));
+    await page.route("**/sessions/*/missed", (route) => {
+      missed.missed_at = new Date().toISOString();
+      missed.reschedule_until = date;
+      return route.fulfill({ status: 204 });
+    });
+    let sent = "";
+    await page.route("**/sessions/*/reschedule", (route) => {
+      if (!sent) {
+        sent = route.request().postDataJSON().starts_at;
+        return route.fulfill({ status: 409, json: { message: "The coach is already booked." } });
+      }
+      const { starts_at, note } = route.request().postDataJSON();
+      const asked = { id: "x", kind: "reschedule", status: "waiting", old_starts_at: missed.starts_at, new_starts_at: starts_at, note };
+      missed.changes = [{ ...asked, by_name: "Me", by_role: role, expires_at: starts_at, can_answer: false, can_withdraw: true }];
+      return route.fulfill({ json: { applied: false } });
+    });
+    await signIn(page, login);
+    await page.waitForURL(role === "coach" ? "**/coach/schedule" : "**/me");
+    await page.goto(`${GYM}${home}`);
+    const item = page.getByRole("listitem").filter({ hasText: role === "coach" ? "Past Client" : "Test Coach" }).filter({ hasText: "12:00 am" });
+    if (role === "coach") await item.getByRole("button", { name: "Mark as missed" }).click();
+    await expect(item.getByText("Missed", { exact: true })).toBeVisible();
+    await expect(item).toHaveClass(/bg-amber-50/);
+    await expect(item.getByRole("button", { name: /^Mark as/ })).toHaveCount(0);
+    await fitsPhone(page);
+    await item.getByRole("button", { name: "Reschedule" }).click();
+    await page.getByLabel("Date", { exact: true }).fill(date);
+    await page.getByLabel("Time", { exact: true }).last().fill("15:00");
+    await page.getByRole("button", { name: "Ask for this time" }).click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("The coach is already booked.");
+    expect(sent).toBe(`${date}T15:00:00+05:00`);
+    await page.getByRole("button", { name: "Ask for this time" }).click();
+    await expect(item.getByText(/^New time asked: .*3:00 pm$/)).toBeVisible();
+    await expect(item.getByRole("button", { name: "Withdraw" })).toBeVisible();
+    await expect(item.getByRole("button", { name: "Reschedule" })).toHaveCount(0);
+    expect(popups).toBe(0);
+    await fitsPhone(page);
+  });
+}
+
+test("coach and member agree on a new time, and a cancelled session gets its replacement", async ({ page }) => {
+  test.setTimeout(240_000);
+  let popups = 0;
+  page.on("dialog", (dialog) => {
+    popups += 1;
+    return dialog.dismiss();
+  });
+  const inDays = (options: Intl.DateTimeFormatOptions, locale = "en-GB") =>
+    new Date(Date.now() + 3 * 86_400_000).toLocaleDateString(locale, { ...options, timeZone: "Asia/Karachi" });
+  const date = inDays({}, "en-CA");
+  const shown = inDays({ day: "numeric", month: "short", year: "numeric" });
+  const note = `Exam ${Date.now()}`;
+
+  await signIn(page, "0300 0000003");
+  await page.waitForURL("**/me");
+  await page.goto(`${GYM}/book`);
+  await approveTraining(page);
+  await cancelBookings(page);
+  await page.getByRole("button", { name: inDays({ weekday: "short" }), exact: true }).click();
+  await page.getByLabel("Time").selectOption("11:00");
+  await page.getByRole("button", { name: "Check these days" }).click();
+  await page.getByRole("button", { name: /^Book \d+ sessions?$/ }).click();
+  await expect(page.getByText("Your sessions are booked.")).toBeVisible();
+  const at = (on: Page, time: string) => on.getByRole("listitem").filter({ hasText: shown }).filter({ hasText: `${time} –` });
+
+  await at(page, "11:00 am").getByRole("button", { name: "Reschedule" }).click();
+  await page.getByRole("dialog").getByLabel("Date").fill(date);
+  await page.getByRole("dialog").getByLabel("Time").fill("15:00");
+  await page.getByLabel("Note (optional)").fill(note);
+  await fitsPhone(page);
+  await page.getByRole("button", { name: "Ask for this time" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(at(page, "11:00 am").first()).toContainText("New time asked");
+
+  const coach = await newPage(page);
+  await signIn(coach, "coach@test.example.com");
+  await coach.waitForURL("**/coach/schedule");
+  const request = coach.getByRole("listitem").filter({ hasText: note }).first();
+  await expect(request).toContainText("(member)");
+  await fitsPhone(coach);
+  await request.getByRole("button", { name: "Accept" }).click();
+  await expect(coach.getByRole("button", { name: "Accept" })).toHaveCount(0);
+
+  await page.reload();
+  const moved = at(page, "3:00 pm").filter({ hasText: note });
+  await expect(moved).toHaveCount(1);
+  await expect(moved.getByRole("button", { name: "Reschedule" })).toHaveCount(0); // once per session
+
+  await coach.goto(`${GYM}/coach/schedule?view=day`);
+  for (let n = 0; n < 3; n += 1) await coach.getByRole("button", { name: "Later" }).click();
+  const theirs = coach.getByRole("listitem").filter({ hasText: note });
+  await theirs.getByRole("button", { name: "Cancel" }).click();
+  await expect(coach.getByRole("dialog")).toContainText("A replacement is owed to the member until");
+  await coach.getByLabel("Note (optional)").fill("Coach is away");
+  await fitsPhone(coach);
+  await coach.getByRole("button", { name: "Cancel session" }).click();
+  await expect(coach.getByText(/^Replacement owed until/).first()).toBeVisible();
+
+  const desk = await newPage(page);
+  await signIn(desk, "owner@test.example.com");
+  await desk.waitForURL("**/dashboard");
+  await desk.goto(`${GYM}/schedule`);
+  const owed = desk.getByRole("listitem").filter({ hasText: note }).filter({ hasText: "Replacement owed until" }).first();
+  await owed.getByText(/^Changes/).click();
+  await expect(owed.getByText(/^Cancelled by .*\(coach\)/)).toBeVisible();
+  await expect(owed.getByText("“Coach is away”")).toBeVisible();
+  await fitsPhone(desk);
+  await owed.getByRole("button", { name: "Choose a new time" }).click();
+  await desk.getByRole("dialog").getByLabel("Date").fill(date);
+  await desk.getByRole("dialog").getByLabel("Time").fill("16:00");
+  await desk.getByRole("button", { name: "Reschedule session" }).click();
+  await expect(desk.getByRole("dialog")).toHaveCount(0);
+  await expect(desk.getByRole("listitem").filter({ hasText: note }).filter({ hasText: "Replacement owed until" })).toHaveCount(0);
+  await openRequests(desk);
+  await desk.getByRole("listitem").filter({ hasText: "Test Member with Test Coach" }).getByRole("button", { name: "Change coach" }).first().click();
+  await expect(desk.getByLabel("New coach")).toBeVisible();
+  await fitsPhone(desk);
+
+  await page.reload();
+  await expect(at(page, "4:00 pm").filter({ hasText: "Replaces the session of", hasNotText: "Cancelled" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Cancel booking" }).click();
+  await page.getByRole("button", { name: "Cancel all remaining" }).click();
+  await expect(page.getByText("You have no sessions booked.")).toBeVisible();
+  await fitsPhone(page);
+  expect(popups).toBe(0);
 });

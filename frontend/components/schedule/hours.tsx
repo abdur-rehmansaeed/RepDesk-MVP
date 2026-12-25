@@ -7,7 +7,7 @@ import { WEEKDAYS } from "@/components/schedule/booking";
 import { SessionItem } from "@/components/schedule/calendar";
 import { ActionButton, Button, Card, Dialog, Empty, Field, Form, Loaded, Notice, Row, Rows } from "@/components/ui";
 import { api } from "@/lib/api";
-import { addDays, dayTime, today } from "@/lib/format";
+import { addDays, clock, dayTime, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { CoachWeek, Session, WorkingHours } from "@/lib/types";
 
@@ -69,6 +69,31 @@ function Week({ path, saved }: { path: string; saved: WorkingHours[] }) {
   );
 }
 
+/** For everyone but the coach. */
+function WeekText({ hours }: { hours: WorkingHours[] }) {
+  return (
+    <>
+      <ul className="divide-y divide-line text-sm">
+        {WEEKDAYS.map((name, index) => {
+          const blocks = hours.filter((block) => block.weekday === index + 1);
+          return (
+            <li key={name} className="flex gap-3 py-2.5">
+              <span className="w-10 shrink-0 font-medium">{name}</span>
+              <span className={blocks.length ? "" : "text-muted"}>
+                {blocks.map((block) => `${clock(block.start_time)} to ${clock(block.end_time)}`).join(", ") || "No hours"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-sm text-muted">
+        {hours.length === 0 && "This coach cannot be booked until they set their hours. "}
+        Only the coach can change these hours, after signing in.
+      </p>
+    </>
+  );
+}
+
 /** Weekly hours and days off of one coach. */
 export function CoachHours({ coachId }: { coachId: string }) {
   const path = `${useGymPath()}/coaches/${coachId}`;
@@ -80,7 +105,7 @@ export function CoachHours({ coachId }: { coachId: string }) {
       {(data) => (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <Card title="Working hours">
-            <Week path={`${path}/week`} saved={data.hours} />
+            {data.can_edit ? <Week path={`${path}/week`} saved={data.hours} /> : <WeekText hours={data.hours} />}
           </Card>
           <Card title="Days off" actions={<Button onClick={() => setAdding(true)}>Add time off</Button>}>
             {data.time_off.length === 0 ? (
@@ -130,7 +155,7 @@ export function CoachHours({ coachId }: { coachId: string }) {
           )}
           {clashes && (
             <Dialog title="Sessions on these days" onClose={() => setClashes(undefined)}>
-              <p className="mb-3 text-sm text-muted">The time off is saved. These sessions are still booked: move or cancel each one.</p>
+              <p className="mb-3 text-sm text-muted">The time off is saved. These sessions are still booked: reschedule or cancel each one.</p>
               <ul className="flex flex-col gap-2">
                 {clashes.map((session) => (
                   <SessionItem

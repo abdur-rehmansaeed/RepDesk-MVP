@@ -6,10 +6,10 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.core.errors import AppError
-from app.core.permissions import Anyone, Coach, Trainers
+from app.core.permissions import Anyone, Coach, Owner
 from app.core.tenancy import Context
 from app.core.values import at, now, today
 from app.modules.coaches.router import SESSIONS, Hours, Session, find_coach
@@ -70,11 +70,55 @@ class Series(BaseModel):
     start_time: time
     starts_on: date
     ends_on: date
+    first_session: datetime | None  # starts_on need not be one of the chosen weekdays
 
 
-class Move(BaseModel):
-    coach_id: UUID
+Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class NewTime(BaseModel):
     starts_at: datetime
+    note: Note | None = None
+
+
+class Rescheduled(BaseModel):
+    applied: bool  # false while the other side still has to accept
+
+
+class Answer(BaseModel):
+    answer: Literal["accept", "decline", "withdraw"]
+
+
+class Cancellation(BaseModel):
+    note: Note | None = None
+    owed: int | None = None  # the replacements shown on screen before confirming
+
+
+class CancelPreview(BaseModel):
+    sessions: int
+    stay: int  # too close to their start for this person to cancel
+    owed: int
+    last_day: date | None  # until when a replacement can be used
+    cutoff_minutes: int
+
+
+class Clash(BaseModel):
+    id: UUID
+    starts_at: datetime
+    problem: str
+
+
+class CoachChange(BaseModel):
+    moving: int
+    clashes: list[Clash]  # cancelled if the owner goes on
+    owed: int
+
+
+class NewCoach(BaseModel):
+    from_coach: UUID
+    to_coach: UUID
+    cancel: set[UUID] = set()
+    owed: int = 0
 
 
 class Client(BaseModel):
@@ -126,7 +170,7 @@ def working_coach(ctx: Context, coach_id: UUID) -> dict:
 def problems(
     ctx: Context,
     coach: dict,
-    member_id: UUID,
+    member_id: UUID | None,
     starts: list[datetime],
     minutes: int,
     moving: UUID | None = None,
@@ -313,7 +357,9 @@ def book(ctx: Anyone, body: NewBooking) -> dict[str, UUID]:
 def list_bookings(ctx: Anyone) -> list[Series]:
     """Running bookings. Coaches and members see only their own."""
     return ctx.all(
-        "select b.*, c.display_name as coach_name, m.full_name as member_name"
+        "select b.*, c.display_name as coach_name, m.full_name as member_name,"
+        " (select min(s.starts_at) from sessions s where s.gym_id = b.gym_id"
+        "   and s.series_id = b.id and s.status <> 'cancelled') as first_session"
         " from booking_series b join coaches c on c.gym_id = b.gym_id and c.id = b.coach_id"
         " join members m on m.gym_id = b.gym_id and m.id = b.member_id"
         " where b.gym_id = :gym and b.status = 'active' and b.ends_on >= app.today()"
@@ -327,18 +373,41 @@ def list_sessions(
     start: date,
     days: Annotated[int, Query(ge=1, le=31)] = 7,
     coach_id: UUID | None = None,
-    show: Literal["booked", "all"] = "booked",
+    show: Literal["booked", "history", "all"] = "booked",
 ) -> list[Session]:
-    """The calendar. Coaches see their own clients and members see their own sessions."""
-    return ctx.all(
+    """The calendar. Coaches see their own clients and members see their own sessions.
+
+    "history" adds the sessions someone cancelled, with their notes and replacements.
+    """
+    rows = ctx.all(
         f"{SESSIONS} and s.starts_at >= :low and s.starts_at < :high"
         " and (cast(:coach as uuid) is null or s.coach_id = :coach)"
-        " and (:all or s.status <> 'cancelled') order by s.starts_at, c.display_name",
+        " and (s.status <> 'cancelled' or :show = 'all'"
+        "   or (:show = 'history' and s.replacement is not null))"
+        " order by s.starts_at, c.display_name",
         low=at(start, time()),
         high=at(start + timedelta(days=days), time()),
         coach=coach_id,
-        all=show == "all",
+        show=show,
     )
+    return with_changes(ctx, rows)
+
+
+def with_changes(ctx: Context, rows: list[dict]) -> list[dict]:
+    history = ctx.all(
+        "select * from app.session_history(cast(:ids as uuid[]))", ids=[row["id"] for row in rows]
+    )
+    return [
+        row | {"changes": [change for change in history if change["session_id"] == row["id"]]}
+        for row in rows
+    ]
+
+
+@router.get("/sessions/open")
+def list_open(ctx: Anyone) -> list[Session]:
+    """Sessions with an unanswered request, or with a replacement that is still owed."""
+    rows = ctx.all(f"{SESSIONS} and s.id in (select app.open_sessions()) order by s.starts_at")
+    return with_changes(ctx, rows)
 
 
 @router.get("/clients")
@@ -352,88 +421,207 @@ def list_clients(ctx: Coach) -> list[Client]:
     )
 
 
-CANCEL = (
-    "update sessions set status = 'cancelled', cancelled_at = now(), cancelled_by = :user"
-    " where gym_id = :gym and status = 'booked' and starts_at > now()"
-    " and (cast(:cutoff as integer) is null or starts_at >= now() + :cutoff * interval '1 minute')"
-)
+def cancel(ctx: Context, body: Cancellation | None, **target: UUID) -> dict:
+    """The database checks who may cancel until when, and works out the replacements."""
+    target = {"session": None, "series": None} | target
+    note, promised = (body.note, body.owed) if body else (None, None)
+    done = ctx.value("select app.cancel_sessions(:session, :series, :note)", note=note, **target)
+    if promised is not None and done["owed"] < promised:
+        raise AppError(409, "A free time was just taken, so fewer replacements fit. Check again.")
+    return done
 
 
-def cutoff(ctx: Context) -> int | None:
-    """Only members are held to the gym's cancellation limit."""
-    return settings_of(ctx)["booking_cutoff_minutes"] if ctx.role == "member" else None
+def preview(ctx: Context, **target: UUID) -> CancelPreview:
+    target = {"session": None, "series": None} | target
+    found = ctx.value("select app.cancel_preview(:session, :series)", **target)
+    return CancelPreview(cutoff_minutes=settings_of(ctx)["booking_cutoff_minutes"], **found)
+
+
+@router.get("/sessions/{session_id}/cancel")
+def preview_session(ctx: Anyone, session_id: UUID) -> CancelPreview:
+    """What cancelling would do, shown before it is confirmed. Saves nothing."""
+    ctx.one("select id from sessions where gym_id = :gym and id = :id", id=session_id)
+    return preview(ctx, session=session_id)
 
 
 @router.post("/sessions/{session_id}/cancel", status_code=204)
-def cancel_session(ctx: Anyone, session_id: UUID) -> None:
+def cancel_session(ctx: Anyone, session_id: UUID, body: Cancellation | None = None) -> None:
     ctx.one("select id from sessions where gym_id = :gym and id = :id", id=session_id)
-    limit = cutoff(ctx)
-    if not ctx.run(
-        f"{CANCEL} and id = :id", id=session_id, user=ctx.user_id, cutoff=limit
-    ).rowcount:
-        late = f" Sessions can be cancelled until {limit} minutes before." if limit else ""
-        raise AppError(409, f"It is too late to cancel this session.{late}")
-    ctx.audit("session_cancelled", "session", session_id)
+    done = cancel(ctx, body, session=session_id)
+    ctx.audit("session_cancelled", "session", session_id, owed=done["owed"])
 
 
 @router.post("/sessions/{session_id}/conducted", status_code=204)
 def mark_conducted(ctx: Coach, session_id: UUID) -> None:
     """The coach confirms that their session took place. The database checks that it has ended."""
+    mark(ctx, session_id, "conducted")
+
+
+@router.post("/sessions/{session_id}/missed", status_code=204)
+def mark_missed(ctx: Coach, session_id: UUID) -> None:
+    """The coach says that their session did not take place. It can then be rescheduled once."""
+    mark(ctx, session_id, "missed")
+
+
+def mark(ctx: Context, session_id: UUID, kind: Literal["conducted", "missed"]) -> None:
     session = ctx.one(
-        "select conducted_at from sessions where gym_id = :gym and id = :id", id=session_id
+        "select conducted_at, missed_at from sessions where gym_id = :gym and id = :id",
+        id=session_id,
     )
-    if session["conducted_at"]:
-        return
-    if not ctx.value("select app.mark_conducted(:id)", id=session_id):
-        raise AppError(409, "Only a session that has ended can be marked as conducted.")
-    ctx.audit("session_conducted", "session", session_id)
+    if session[f"{kind}_at"]:
+        return  # a second tap
+    if session["conducted_at"] or session["missed_at"]:
+        other = "missed" if session["missed_at"] else "conducted"
+        raise AppError(409, f"This session is already marked as {other}.")
+    if not ctx.value(f"select app.mark_{kind}(:id)", id=session_id):
+        raise AppError(409, f"Only a session that has ended can be marked as {kind}.")
+    ctx.audit(f"session_{kind}", "session", session_id)
+
+
+def check_time(ctx: Context, session: dict, starts_at: datetime) -> datetime:
+    """Working hours, days off and clashes. The database checks the rest."""
+    if not starts_at.tzinfo:
+        raise AppError(422, "Times need a time zone.")
+    booked = session["status"] == "booked"
+    # A missed session can stay with the old coach after the member moved to another one.
+    coach_id = (
+        session["coach_id"]
+        if booked
+        else ctx.value(
+            "select coalesce((select coach_id from app.training_list() where id = :request),"
+            " (select coach_id from booking_series where gym_id = :gym and id = :series),"
+            " (select coach_id from trainer_assignments where gym_id = :gym and id = :slot),"
+            " :coach)",
+            request=session["training_request_id"],
+            series=session["series_id"],
+            slot=session["assignment_id"],
+            coach=session["coach_id"],
+        )
+    )
+    coach = find_coach(ctx, coach_id)
+    if not coach["is_active"]:
+        raise AppError(409, "This coach is not working.")
+    start = starts_at.astimezone(now().tzinfo)
+    minutes = int((session["ends_at"] - session["starts_at"]).total_seconds() // 60)
+    moving = session["id"] if booked else None
+    [problem] = problems(ctx, coach, session["member_id"], [start], minutes, moving)
+    if problem:
+        raise AppError(409, f"{problem}.")
+    return start
+
+
+@router.post("/sessions/{session_id}/reschedule")
+def reschedule_session(ctx: Anyone, session_id: UUID, body: NewTime) -> Rescheduled:
+    """The desk changes the time at once. A coach or member asks, and the other one must accept."""
+    session = ctx.one("select * from sessions where gym_id = :gym and id = :id", id=session_id)
+    start = check_time(ctx, session, body.starts_at)
+    applied = ctx.value(
+        "select app.reschedule_session(:id, :start, :note)",
+        id=session_id,
+        start=start,
+        note=body.note,
+    )
+    action = "session_rescheduled" if applied else "reschedule_requested"
+    ctx.audit(action, "session", session_id)
+    return Rescheduled(applied=applied)
+
+
+@router.post("/session-requests/{request_id}", status_code=204)
+def answer_request(ctx: Anyone, request_id: UUID, body: Answer) -> None:
+    """Accept, decline or withdraw. The old time stands until the new one is accepted."""
+    change = ctx.first(
+        "select * from app.session_history(array(select app.open_sessions())) where id = :id",
+        id=request_id,
+    )
+    if change and change["can_answer"] and body.answer == "accept":
+        session = ctx.one(
+            "select * from sessions where gym_id = :gym and id = :id", id=change["session_id"]
+        )
+        check_time(ctx, session, change["new_starts_at"])
+    ctx.run("select app.answer_request(:id, :answer)", id=request_id, answer=body.answer)
+    ctx.audit(f"reschedule_{body.answer}", "session_change", request_id)
+
+
+@router.get("/bookings/{series_id}/cancel")
+def preview_booking(ctx: Anyone, series_id: UUID) -> CancelPreview:
+    ctx.one("select id from booking_series where gym_id = :gym and id = :id", id=series_id)
+    return preview(ctx, series=series_id)
 
 
 @router.post("/bookings/{series_id}/cancel")
-def cancel_booking(ctx: Anyone, series_id: UUID) -> dict[str, bool | None]:
+def cancel_booking(
+    ctx: Anyone, series_id: UUID, body: Cancellation | None = None
+) -> dict[str, bool | None]:
     """Cancels what is left of it.
 
     For bookings made before training needed approval, it says whether the fee was cancelled too,
     but not to a coach. Later ones have no fee of their own: it belongs to the approved month.
     """
     series = ctx.one(
-        "update booking_series set status = 'cancelled' where gym_id = :gym and id = :id"
-        " and status = 'active' returning training_request_id",
+        "select training_request_id from booking_series where gym_id = :gym and id = :id"
+        " and status = 'active'",
         id=series_id,
     )
-    ctx.run(f"{CANCEL} and series_id = :id", id=series_id, user=ctx.user_id, cutoff=cutoff(ctx))
+    done = cancel(ctx, body, series=series_id)
     fee_cancelled = None
     if not series["training_request_id"]:
         fee_cancelled = ctx.value("select app.cancel_pt_charge(:id)", id=series_id)
-    ctx.audit("booking_cancelled", "booking", series_id, fee_cancelled=fee_cancelled)
+    ctx.audit("booking_cancelled", "booking", series_id, fee_cancelled=fee_cancelled, **done)
     return {"fee_cancelled": None if ctx.role == "coach" else fee_cancelled}
 
 
-@router.post("/sessions/{session_id}/move", status_code=204)
-def move_session(ctx: Trainers, session_id: UUID, body: Move) -> None:
-    session = ctx.one(
-        "select * from sessions where gym_id = :gym and id = :id and status = 'booked'",
-        id=session_id,
+def coach_change(ctx: Context, member_id: UUID, from_coach: UUID, to_coach: UUID) -> CoachChange:
+    ctx.one("select id from members where gym_id = :gym and id = :id", id=member_id)
+    coach = find_coach(ctx, to_coach)
+    if not coach["is_active"] or from_coach == to_coach:
+        raise AppError(409, "Choose another coach who is working.")
+    coming = ctx.all(
+        "select id, starts_at, extract(epoch from ends_at - starts_at)::integer / 60 as minutes"
+        " from sessions where gym_id = :gym and member_id = :member and coach_id = :coach"
+        " and status = 'booked' and starts_at > now() order by starts_at",
+        member=member_id,
+        coach=from_coach,
     )
-    if not body.starts_at.tzinfo:
-        raise AppError(422, "Times need a time zone.")
-    coach = find_coach(ctx, body.coach_id)
-    if not coach["is_active"]:
-        raise AppError(409, "This coach is not working.")
-    start = body.starts_at.astimezone(now().tzinfo)
-    last_day = state_of(ctx, session["member_id"])["last_day"]
-    if not last_day or start.date() > last_day:
-        raise AppError(409, "The membership does not cover this day.")
-    minutes = int((session["ends_at"] - session["starts_at"]).total_seconds() // 60)
-    [problem] = problems(ctx, coach, session["member_id"], [start], minutes, session_id)
-    if problem:
-        raise AppError(409, f"{problem}.")
-    ctx.run(
-        "update sessions set coach_id = :coach, starts_at = :start, ends_at = :end"
-        " where gym_id = :gym and id = :id",
-        id=session_id,
-        coach=coach["id"],
-        start=start,
-        end=start + timedelta(minutes=minutes),
+    clashes = []
+    for minutes in {session["minutes"] for session in coming}:
+        same = [session for session in coming if session["minutes"] == minutes]
+        starts = [session["starts_at"].astimezone(now().tzinfo) for session in same]
+        # The times stay the same, so only the new coach's calendar matters.
+        found = problems(ctx, coach, None, starts, minutes)
+        clashes += [s | {"problem": why} for s, why in zip(same, found, strict=True) if why]
+    clashes.sort(key=lambda session: session["starts_at"])
+    owed = ctx.value(
+        "select app.replacements_with(:coach, cast(:ids as uuid[]))",
+        coach=to_coach,
+        ids=[session["id"] for session in clashes],
     )
-    ctx.audit("session_moved", "session", session_id)
+    return CoachChange(moving=len(coming) - len(clashes), clashes=clashes, owed=owed or 0)
+
+
+@router.get("/members/{member_id}/coach")
+def preview_coach(ctx: Owner, member_id: UUID, from_coach: UUID, to_coach: UUID) -> CoachChange:
+    """What moves to the new coach, and the sessions that cannot. Saves nothing."""
+    return coach_change(ctx, member_id, from_coach, to_coach)
+
+
+@router.post("/members/{member_id}/coach", status_code=204)
+def change_coach(ctx: Owner, member_id: UUID, body: NewCoach) -> None:
+    """Moves the approved months, bookings, daily slots and coming sessions. No fee is added."""
+    found = coach_change(ctx, member_id, body.from_coach, body.to_coach)
+    if {clash.id for clash in found.clashes} != body.cancel or found.owed < body.owed:
+        raise AppError(409, "The coach's calendar just changed. Check again.")
+    done = ctx.value(
+        "select app.change_coach(:member, :old, :new, cast(:cancel as uuid[]))",
+        member=member_id,
+        old=body.from_coach,
+        new=body.to_coach,
+        cancel=list(body.cancel),
+    )
+    ctx.audit(
+        "coach_changed",
+        "member",
+        member_id,
+        from_coach=body.from_coach,
+        to_coach=body.to_coach,
+        **done,
+    )

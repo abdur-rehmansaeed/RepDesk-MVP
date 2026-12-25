@@ -18,6 +18,7 @@ import pytest
 from app.core import limits
 from app.core.values import today
 from app.modules.assistant import knowledge
+from tests.api.test_booking import make_coach, set_hours
 from tests.seed import GYM_A, SLUG_A, seed_id
 
 pytestmark = pytest.mark.skipif(not os.getenv("ASK_ASSISTANT"), reason="ASK_ASSISTANT is not set")
@@ -119,16 +120,9 @@ def prepare(api) -> dict[str, str]:
     for name, months, fee in (("Monthly", 1, 4000), ("Quarterly", 3, 10500), ("Student", 1, 10)):
         body = {"name": f"Question {name}", "duration_value": months, "fee": fee}
         plans[name] = api.post("owner", f"{G}/plans", body | {"duration_unit": "month"}, 201)["id"]
-    coach = str(uuid4())
-    api.sql(
-        "insert into coaches (id, gym_id, branch_id, display_name, coach_type, monthly_pt_fee)"
-        " select :id, id, (select id from branches where gym_id = gyms.id limit 1), 'Coach Bilal',"
-        " 'personal', 7000 from gyms where id = :gym",
-        id=coach,
-        gym=gym,
-    )
-    hours = [{"weekday": d, "start_time": "17:00", "end_time": "21:00"} for d in range(1, 7)]
-    api.put("owner", f"{G}/coaches/{coach}/week", {"hours": hours}, 204)
+    coach = make_coach(api, fee=7000)
+    api.sql("update coaches set display_name = 'Coach Bilal' where id = :id", id=coach)
+    set_hours(api, coach, range(1, 7), "17:00", "21:00")
 
     def join(name, paid, starts, **body) -> str:
         member = api.member("owner", full_name=name, **body)

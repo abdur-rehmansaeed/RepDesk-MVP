@@ -3,7 +3,8 @@
 import { useState } from "react";
 
 import { useGymPath } from "@/components/account";
-import { ActionButton, Button, Dialog, Empty, ErrorNote, Field, Form, Loaded, Notice, Row, Rows, Select } from "@/components/ui";
+import { CancelDialog } from "@/components/schedule/changes";
+import { Button, Dialog, Empty, ErrorNote, Field, Form, Loaded, Notice, Row, Rows, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { addDays, clock, day, monthAfter, today, weekday } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -59,6 +60,9 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
     starts_on: startsOn,
     ends_on: endsOn && endsOn <= longest ? endsOn : longest,
   };
+  // The first day need not be one of the chosen weekdays. Then the first session is later.
+  const isoWeekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+  const firstSession = [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(startsOn, n)).find((date) => days.includes(isoWeekday(date)));
   // Any change to the slot needs a new check.
   const slot = JSON.stringify(body);
   const result = checked?.slot === slot ? checked.result : undefined;
@@ -130,6 +134,9 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
         <Field label="First day" type="date" min={from} max={until} value={startsOn} onChange={(event) => event.target.value && setFirstDay(event.target.value)} required />
         <Field label="Last day" type="date" min={startsOn} max={longest} value={body.ends_on} onChange={(event) => setEndsOn(event.target.value)} required />
       </div>
+      {firstSession && firstSession !== startsOn && firstSession <= body.ends_on && (
+        <p className="text-sm text-muted">First session: {weekday(firstSession)}</p>
+      )}
       {result && (
         <div className="rounded-lg bg-page p-4 text-sm" data-testid="booking-days">
           <ul className="grid gap-1">
@@ -168,6 +175,7 @@ const days = (series: Series) => series.weekdays.map((value) => WEEKDAYS[value -
 export function Bookings({ list, showMember, onChange }: { list: Series[]; showMember: boolean; onChange: () => void }) {
   const gym = useGymPath();
   const [kept, setKept] = useState(false);
+  const [cancelling, setCancelling] = useState<Series>();
   if (list.length === 0) return <Empty>No running bookings.</Empty>;
   return (
     <>
@@ -176,21 +184,27 @@ export function Bookings({ list, showMember, onChange }: { list: Series[]; showM
           <Row
             key={series.id}
             title={showMember ? `${series.member_name} with ${series.coach_name}` : series.coach_name}
-            note={`${days(series)} at ${clock(series.start_time)} · ${day(series.starts_on)} to ${day(series.ends_on)}`}
+            note={`${days(series)} at ${clock(series.start_time)} · ${day(series.first_session ?? series.starts_on)} to ${day(series.ends_on)}`}
           >
-            <ActionButton
-              confirm="Cancel all the remaining sessions of this booking?"
-              action={async () => {
-                const answer = await api<{ fee_cancelled: boolean | null }>(`${gym}/bookings/${series.id}/cancel`, { method: "POST" });
-                setKept(answer.fee_cancelled === false);
-                onChange();
-              }}
-            >
+            <Button look="secondary" onClick={() => setCancelling(series)}>
               Cancel booking
-            </ActionButton>
+            </Button>
           </Row>
         ))}
       </Rows>
+      {cancelling && (
+        <CancelDialog<{ fee_cancelled: boolean | null }>
+          path={`${gym}/bookings/${cancelling.id}`}
+          title="Cancel all remaining sessions"
+          one={false}
+          onClose={() => setCancelling(undefined)}
+          onDone={(answer) => {
+            setCancelling(undefined);
+            setKept(answer.fee_cancelled === false);
+            onChange();
+          }}
+        />
+      )}
       {kept && (
         <Dialog title="Booking cancelled" onClose={() => setKept(false)}>
           <p>The training fee was not cancelled, because there is none, part of it is paid, or one of the sessions stays. The owner can change it.</p>

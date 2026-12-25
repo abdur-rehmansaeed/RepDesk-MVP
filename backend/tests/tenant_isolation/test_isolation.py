@@ -107,8 +107,9 @@ def test_demo_data_covers_every_gym_table(db):
         seen = visible_tables(db, gym)
         db.act_as("superadmin", gym)
         seen |= visible_tables(db, gym)
-        # Nobody reads these directly: training_requests only through its functions.
-        assert everything - seen == {"inbound_messages", "training_requests"}
+        # Nobody reads these directly: the last two only through their functions.
+        hidden = {"inbound_messages", "training_requests", "session_changes"}
+        assert everything - seen == hidden
 
 
 @pytest.mark.parametrize("person", PEOPLE)

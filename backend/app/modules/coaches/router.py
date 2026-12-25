@@ -1,7 +1,7 @@
 """When coaches work, their days off, and members who keep a fixed daily slot."""
 
 from datetime import date, datetime, time
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -60,6 +60,27 @@ class TimeOff(BaseModel):
     reason: str | None
 
 
+class Change(BaseModel):
+    """One change to a session, or one request for a new time, with who did it."""
+
+    id: UUID
+    kind: Literal["reschedule", "cancel", "coach"]
+    status: Literal["waiting", "applied", "declined", "withdrawn", "expired", "closed"]
+    old_starts_at: datetime
+    new_starts_at: datetime | None
+    old_coach: str
+    new_coach: str | None
+    note: str | None
+    by_name: str
+    by_role: str
+    decided_name: str | None
+    decided_role: str | None
+    expires_at: datetime | None
+    created_at: datetime
+    can_answer: bool
+    can_withdraw: bool
+
+
 class Session(BaseModel):
     id: UUID
     coach_id: UUID
@@ -72,9 +93,17 @@ class Session(BaseModel):
     ends_at: datetime
     status: str
     conducted_at: datetime | None = None  # when the coach confirmed it took place
+    missed_at: datetime | None = None  # when the coach marked it as missed
+    moved_to: datetime | None = None  # the session that replaces a missed or cancelled one
+    replaces: datetime | None = None  # the session this one replaces
+    replacement: Literal["none", "owed", "lost"] | None = None  # empty for older cancellations
+    replacement_until: date | None = None
+    reschedule_until: date | None = None  # set only if this person can reschedule it
+    changes: list[Change] = []
 
 
 class CoachWeek(BaseModel):
+    can_edit: bool  # only the coach sets their hours
     hours: list[Hours]
     time_off: list[TimeOff]
 
@@ -98,7 +127,15 @@ class Assignment(BaseModel):
 
 
 SESSIONS = (
-    "select s.*, c.display_name as coach_name, m.full_name as member_name from sessions s"
+    "select s.*, c.display_name as coach_name, m.full_name as member_name,"
+    " (select n.starts_at from sessions n where n.gym_id = s.gym_id"
+    "   and n.rescheduled_from = s.id) as moved_to,"
+    " (select o.starts_at from sessions o where o.gym_id = s.gym_id"
+    "   and o.id = s.rescheduled_from) as replaces,"
+    " case when s.missed_at is not null or s.replacement_until >= app.today()"
+    "   or (s.status = 'booked' and s.starts_at > now())"
+    "   then app.can_reschedule(s.id) end as reschedule_until"
+    " from sessions s"
     " join coaches c on c.gym_id = s.gym_id and c.id = s.coach_id"
     " join members m on m.gym_id = s.gym_id and m.id = s.member_id where s.gym_id = :gym"
 )
@@ -119,6 +156,7 @@ def find_coach(ctx: Context, coach_id: UUID) -> dict:
 def read_week(ctx: Trainers, coach_id: UUID) -> CoachWeek:
     find_coach(ctx, coach_id)
     return CoachWeek(
+        can_edit=ctx.value("select app.own_coach_profile()") == coach_id,
         hours=ctx.all(
             "select weekday, start_time, end_time from coach_availability"
             " where gym_id = :gym and coach_id = :id order by weekday, start_time",
@@ -134,8 +172,10 @@ def read_week(ctx: Trainers, coach_id: UUID) -> CoachWeek:
 
 @router.put("/coaches/{coach_id}/week", status_code=204)
 def save_week(ctx: Trainers, coach_id: UUID, body: WorkingWeek) -> None:
-    """Replaces the weekly hours. Sessions already booked stay."""
+    """Replaces the coach's own weekly hours. Sessions already booked stay."""
     find_coach(ctx, coach_id)
+    if ctx.value("select app.own_coach_profile()") != coach_id:
+        raise AppError(403, "Only the coach can change their weekly hours.")
     ctx.run("delete from coach_availability where gym_id = :gym and coach_id = :id", id=coach_id)
     ctx.run(
         "insert into coach_availability"
@@ -236,10 +276,5 @@ def end_assignment(ctx: Desk, assignment_id: UUID) -> None:
         " returning id",
         id=assignment_id,
     )
-    ctx.run(
-        "update sessions set status = 'cancelled', cancelled_at = now(), cancelled_by = :user"
-        " where gym_id = :gym and assignment_id = :id and status = 'booked' and starts_at > now()",
-        id=assignment_id,
-        user=ctx.user_id,
-    )
+    ctx.run("select app.release_sessions(null, :id, null, null)", id=assignment_id)
     ctx.audit("trainer_unassigned", "assignment", assignment_id)

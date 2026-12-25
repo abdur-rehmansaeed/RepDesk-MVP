@@ -293,6 +293,7 @@ export type SignupRequest = {
 export type WorkingHours = { weekday: number; start_time: string; end_time: string };
 
 export type CoachWeek = {
+  can_edit: boolean;
   hours: WorkingHours[];
   time_off: { id: string; starts_at: string; ends_at: string; reason: string | null }[];
 };
@@ -309,7 +310,36 @@ export type Session = {
   ends_at: string;
   status: "booked" | "completed" | "cancelled";
   conducted_at: string | null;
+  missed_at: string | null;
+  moved_to: string | null;
+  replaces: string | null;
+  reschedule_until: string | null;
+  replacement: "none" | "owed" | "lost" | null;
+  replacement_until: string | null;
+  changes: SessionChange[];
 };
+
+export type SessionChange = {
+  id: string;
+  kind: "reschedule" | "cancel" | "coach";
+  status: "waiting" | "applied" | "declined" | "withdrawn" | "expired" | "closed";
+  old_starts_at: string;
+  new_starts_at: string | null;
+  old_coach: string;
+  new_coach: string | null;
+  note: string | null;
+  by_name: string;
+  by_role: string;
+  decided_name: string | null;
+  decided_role: string | null;
+  expires_at: string | null;
+  can_answer: boolean;
+  can_withdraw: boolean;
+};
+
+export type CancelPreview = { sessions: number; stay: number; owed: number; last_day: string | null; cutoff_minutes: number };
+
+export type CoachChange = { moving: number; clashes: { id: string; starts_at: string; problem: string }[]; owed: number };
 
 export type Assignment = {
   id: string;
@@ -327,6 +357,7 @@ export type Series = {
   start_time: string;
   starts_on: string;
   ends_on: string;
+  first_session: string | null;
 };
 
 export type BookingOptions = {

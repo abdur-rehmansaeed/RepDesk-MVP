@@ -228,15 +228,12 @@ def freeze(ctx: Context, membership_id: UUID, starts_on: date, ends_on: date, re
         reason=reason,
     )
     shift_memberships(ctx, membership, days)
-    released = ctx.run(
-        "update sessions set status = 'cancelled', cancelled_at = now(), cancelled_by = :user"
-        " where gym_id = :gym and member_id = :member and status = 'booked' and starts_at > now()"
-        " and app.local_day(starts_at) between :starts_on and :ends_on",
-        user=ctx.user_id,
+    released = ctx.value(
+        "select app.release_sessions(:member, null, :starts_on, :ends_on)",
         member=membership["member_id"],
         starts_on=starts_on,
         ends_on=ends_on,
-    ).rowcount
+    )
     ctx.audit("membership_frozen", "membership", membership_id, freeze_id=freeze_id, days=days)
     return {"days": days, "released_sessions": released}
 

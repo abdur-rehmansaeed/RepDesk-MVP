@@ -137,6 +137,11 @@ WhatsApp again.
 | 2026-12-23 | Uploaded documents keep their text, not the file | Less private data to store. The storage bucket holds logos only |
 | 2026-12-24 | A session counts as conducted only when its coach marks it, after it has ended | The time passing does not prove that it took place |
 | 2026-12-25 | Where training has a separate fee, a paid request and the owner's approval come before any booking. Database triggers check it | Requested in Task 06. Checking only in the API or on screen could be skipped |
+| 2026-12-25 | A session is missed only when its coach marks it. Rescheduling keeps it and adds one linked session | Requested in Task 07. The history stays true, and one missed session cannot become several |
+| 2026-12-25 | Sessions change only through database functions, which also write the history. The API checks working hours and days off | Requested in Task 08. Nobody can skip the other side's yes, the cut-off or the record of who did it |
+| 2026-12-25 | A requested time is not reserved. Expired requests are worked out when read | An open request must not block a coach's calendar, and no job has to run on time |
+| 2026-12-25 | The database refuses a new training request while a month with that coach is running, except in its last 7 days | Requested in Task 09. The fee was added again each time "Request training" was used |
+| 2026-12-25 | Weekly hours can be changed only through the signed-in person's own coach profile, checked by row-level security | Requested in Task 09. It overrides the scope, where owner and staff could edit them |
 | 2026-12-24 | `member_overview` works out all members together | One by one took over a minute with 2,000 members, now 0.2 seconds |
 
 More decisions are in [decisions.md](decisions.md) and [progress.md](progress.md).

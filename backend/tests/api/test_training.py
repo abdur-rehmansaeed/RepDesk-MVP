@@ -1,6 +1,6 @@
 """Personal training needs payment and the owner's approval before anything can be booked."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -14,6 +14,7 @@ from tests.api.test_booking import (
     approve,
     balance,
     book,
+    clear,
     make_coach,
     make_member,
     pay,
@@ -47,12 +48,9 @@ def own_client(api) -> str:
     """The demo coach takes personal training every day, and has a new member approved."""
     api.as_user("owner")
     api.sql("update coaches set coach_type = 'both' where id = :id", id=COACH)
-    api.sql(
-        "update sessions set status = 'cancelled' where coach_id = :id and starts_at > now()",
-        id=COACH,
-    )
+    clear(api, "coach_id = :id", id=COACH)
     days = [{"weekday": d, "start_time": "09:00", "end_time": "17:00"} for d in range(1, 8)]
-    api.put("staff", f"{G}/coaches/{COACH}/week", {"hours": days}, 204)
+    api.put("coach", f"{G}/coaches/{COACH}/week", {"hours": days}, 204)
     return make_member(api)
 
 
@@ -216,14 +214,6 @@ def test_a_voided_payment_stops_new_bookings_only(api):
     book(api, "staff", **slot(coach, member, start_time="12:00"))
 
 
-def test_next_month_can_be_approved_early(api):
-    coach, member = make_coach(api), make_member(api)
-    first, second = (seen(api, "owner", approve(api, coach, member)) for _ in range(2))
-    begins = date.fromisoformat(first["ends_on"]) + timedelta(days=1)
-    assert second["starts_on"] == str(begins)
-    assert second["ends_on"] == str(last_day(begins, 1, "month"))
-
-
 def test_discounts_and_coaches_without_a_fee(api):
     member, free = make_member(api), make_coach(api, fee=0)
     made = request(api, free, member)["id"]
@@ -273,18 +263,18 @@ def test_moving_and_cancelling_inside_the_approved_month(api):
     approve(api, second, member)
     made = book(api, "staff", **slot(coach, member))["id"]
     [one, two, *_] = sessions(api, coach=coach)
-    move = f"{G}/sessions/{one['id']}/move"
+    move = f"{G}/sessions/{one['id']}/reschedule"
     noon = at(TOMORROW, booking.time(12)).isoformat()
     end = last_day(today(), 1, "month")
     after = at(end + timedelta(days=1), booking.time(12)).isoformat()
-    for body in ({"coach_id": second, "starts_at": noon}, {"coach_id": coach, "starts_at": after}):
-        assert "approved month" in api.post("staff", move, body, 409)["message"]
-    api.post("staff", move, {"coach_id": coach, "starts_at": noon}, 204)
+    refusal = api.post("staff", move, {"starts_at": after}, 409)["message"]
+    assert "only be rescheduled until" in refusal
+    api.post("staff", move, {"starts_at": noon})
     api.post("staff", f"{G}/sessions/{two['id']}/cancel", expect=204)
     api.as_user("staff")
     refused(
         api,
-        "cannot be booked again",
+        "permission denied",
         "update sessions set status = 'booked' where id = :id",
         id=two["id"],
     )

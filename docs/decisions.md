@@ -118,12 +118,52 @@ scope's rule that a separate-fee booking is confirmed before cash is paid.
 - The member requests a coach, or the desk does it for them. The monthly fee is added to the dues at that moment.
 - Once it is fully paid, the owner approves one month with that coach. Only then can anyone book, staff and
   owner included. Bookings in that month add no further fee, and cancelling one removes none.
-- The month starts on the approval day. A request for the next month can be approved early and follows on.
+- The month starts on the approval day. A request for the next month follows on. Since Task 09 it can be made only
+  in the last 7 days.
 - Payments still go to the oldest dues first (answer 16). An unpaid request does not count as overdue for
   "no new bookings while dues are overdue".
 - If the payment is voided after approval, new bookings stop until it is paid again. Booked sessions stay.
 - A freeze or an expired membership does not extend the month.
 - Gyms that include training, daily trainers and existing bookings work as before.
+
+## Change to F7: missed sessions (Task 07)
+
+- A session is missed when its coach marks it. Unmarked sessions show "Ended". Only the coach marks conducted.
+- A missed session can be rescheduled once, within the same approved month, without a new approval or fee. Older
+  bookings use their own dates and daily slots 30 days.
+
+## Change to F6 and F7: rescheduling and cancelling (Task 08)
+
+This replaces answer 40, and the scope's rule that staff move sessions to another coach.
+
+- Months stay unlimited in sessions. An owed replacement is a visible promise with its own button.
+- Coach and member must agree on a new time, and the old one stands until then. Owner and staff change it at once.
+- The cut-off binds coach and member for rescheduling, and the member for cancelling.
+- A request nobody accepts in time expires and changes nothing. The requested time is not reserved.
+- A member reschedules a coming session once, counted when the coach accepts. A coach has no limit.
+- Owner or staff answer for someone without a login. The person who asked can withdraw.
+- A replacement is owed when the coach or gym cancels, inside the same month. If no free time is left it is lost,
+  and the screen says so first. A freeze, an expired membership or an ended daily slot owes nothing.
+- "All remaining" is for bookings. Coach and member cancel daily slots one day at a time.
+- Only the owner moves a member to another coach: everything still to come, with no new fee. Times the new coach
+  cannot do are listed first, then cancelled with a replacement owed.
+- Changes show in the app only, with the name and role of who made them. Notes cannot be edited. Deleting a
+  member removes the notes they wrote.
+
+## Change to F5, F6 and F7: one coach fee, and coach-only hours (Task 09)
+
+This replaces the scope's rule that owner and staff manage a coach's weekly hours.
+
+- The coach fee is charged once per approved month. Rescheduling, cancelling, replacements and a change of coach add
+  nothing.
+- The next month with the same coach can be requested in the last 7 days of the approved month, one month ahead.
+- The fee is named and confirmed on screen before a request adds it.
+- Only the coach sets their weekly hours. Owner and staff see them. An owner or staff member who also has a coach
+  profile sets the hours of their own profile only.
+- Coach, owner and staff all still set days off.
+- There is no exception for a coach without a login. A new coach cannot be booked until they have signed in and set
+  their hours. If a login is switched off, the last hours stay.
+- A paid booking from before approvals (member m3, 25 Dec 2026) became an approved month, with no new charge.
 
 ## Permissions granted
 
