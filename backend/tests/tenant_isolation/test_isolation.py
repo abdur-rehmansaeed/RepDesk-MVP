@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 
 import pytest
 
@@ -139,9 +140,27 @@ def test_suspended_gym_sees_nothing(db):
 
 
 def test_users_of_another_gym_are_hidden(db):
+    people = {}
+    for gym in (GYM_A, GYM_B):
+        db.act_as("owner", gym)
+        new = uuid4()
+        db.run(
+            "insert into users (id, full_name, email) values (:id, 'Test Person', :email)",
+            id=new,
+            email=f"{new}@example.com",
+        )
+        db.run(
+            "insert into gym_users (gym_id, user_id, role) values (:gym, :id, 'staff')",
+            gym=seed_id(f"{gym}:gym"),
+            id=new,
+        )
+        people[gym] = {new} | {seed_id(f"{gym}:{person}") for person in PEOPLE}
     db.act_as("owner")
-    names = {name for (name,) in db.run("select full_name from users")}
-    assert names == {f"{GYM_A} {role}" for role in ("Owner", "Staff", "Coach", "Member")}
+    seen = {user for (user,) in db.run("select id from users")}
+    own = "select user_id from gym_users where gym_id = :gym"
+    assert seen == {user for (user,) in db.run(own, gym=seed_id(f"{GYM_A}:gym"))}
+    assert people[GYM_A] <= seen
+    assert not seen & (people[GYM_B] | {seed_id("superadmin")})
     db.refused(
         "insert into gym_users (gym_id, user_id, role) values (:gym, :user, 'member')",
         "row-level security",

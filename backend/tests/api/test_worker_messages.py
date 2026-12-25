@@ -215,6 +215,14 @@ def test_a_bad_token_stops_the_gym_and_keeps_the_message(worker, desk, monkeypat
 
 
 def test_a_new_number_reaches_at_most_250_people_a_day(worker, desk):
+    # Messages that other test runs really sent today would count too.
+    worker.execute(
+        text(
+            "update outbox set sent_at = sent_at - interval '2 days'"
+            " where sent_at > now() - interval '1 day'"
+            " and gym_id = (select id from gyms where slug = 'test-messages')"
+        )
+    )
     already = queue(worker, 246)
     worker.execute(
         text(
@@ -239,4 +247,5 @@ def test_a_new_number_reaches_at_most_250_people_a_day(worker, desk):
     ).scalar()
     sender.send_waiting()
     sent = [one(worker, message).status for message in more].count("sent")
+    assert sent_before == 246
     assert sent == 250 - sent_before

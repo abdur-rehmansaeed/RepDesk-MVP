@@ -29,7 +29,8 @@ class TrainingRequest(BaseModel):
     starts_on: date | None
     ends_on: date | None
     reject_reason: str | None
-    requested_at: datetime
+    requested_at: datetime | None  # none for the older booking that a migration approved
+    decided_at: datetime | None = None
 
 
 class NewRequest(BaseModel):
@@ -46,8 +47,8 @@ def list_requests(ctx: Anyone) -> list[TrainingRequest]:
     """The desk sees all, a coach and a member their own. Those waiting come first."""
     return ctx.all(
         "select * from app.training_list()"
-        " order by status not in ('waiting_payment', 'waiting_approval'), requested_at desc"
-        " limit 200"
+        " order by status not in ('waiting_payment', 'waiting_approval'),"
+        " requested_at desc nulls last limit 200"
     )
 
 

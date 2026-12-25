@@ -129,6 +129,8 @@ def test_import_totals_match_then_owner_confirms(api):
     assert (found["full_name"], found["balance"], found["plan_name"]) == ("Ali", 1500, "Monthly")
     profile = api.get("staff", f"/gyms/iron-house/members/{found['id']}")
     assert profile["payments"][0]["imported"] and not profile["has_login"]
+    receipt = f"/gyms/iron-house/receipts/{profile['payments'][0]['id']}"
+    assert api.get("staff", receipt)["imported"]
     # No message was written, and past payments took receipt numbers.
     api.as_user("owner")
     assert api.value("select count(*) from outbox where member_id = :id", id=found["id"]) == 0

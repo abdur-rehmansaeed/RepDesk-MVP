@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { fitsPhone, signIn } from "./helpers";
 
 const GYM = "/test-browser";
+const WHEN = /\d{1,2} [A-Z][a-z]{2,3} \d{4}, \d{1,2}:\d{2} [ap]m/;
 
 test("staff adds a member, takes part payment, clears dues and freezes", async ({ page }) => {
   await signIn(page, "staff@test.example.com");
@@ -75,7 +76,8 @@ test("owner changes plans, team and rules, and gives a discount", async ({ page 
     ["Rules", "Grace days after expiry"],
     ["Gym profile", "Opening hours"],
     ["Activity", "Plan archived"],
-  ]) {
+    ["Activity", /Shows the last 24 hours/],
+  ] as [string, string | RegExp][]) {
     await page.getByRole("button", { name: tab }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await fitsPhone(page);
@@ -87,13 +89,36 @@ test("owner changes plans, team and rules, and gives a discount", async ({ page 
   const logo = page.getByAltText("Gym logo");
   await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
 
+  // A new member each time: a plan can start at most a year ahead, so the same one cannot be renewed on every run.
   await page.goto(`${GYM}/members`);
-  await page.getByRole("link", { name: /Test Member/ }).click();
-  await page.getByRole("button", { name: /Renew|Start membership/ }).click();
+  await page.getByRole("button", { name: "New member" }).click();
+  const name = `Test Person ${Date.now()}`;
+  await page.getByLabel("Full name").fill(name);
+  await page.getByLabel("Mobile number").fill(`0313${String(Date.now()).slice(-7)}`);
+  await page.getByLabel("Create a login").uncheck();
+  await page.getByRole("button", { name: "Add member" }).click();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  const memberPage = page.url();
+  await page.getByRole("button", { name: "Start membership" }).click();
+  await page.getByLabel("Plan").selectOption({ label: "Monthly · Rs 3,000" });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { name: /^Receipt/ })).toBeVisible();
+
+  await page.goto(memberPage);
+  await page.getByRole("button", { name: "Renew" }).click();
   await page.getByLabel("Discount (Rs)").fill("500");
   await page.getByLabel("Reason for discount").fill("Test discount");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: /^Receipt/ })).toBeVisible();
+  await expect(page.getByText(WHEN)).toBeVisible();
+
+  await page.goto(memberPage);
+  await expect(page.getByText(new RegExp(`Rs 500 off: Test discount, ${WHEN.source}`))).toBeVisible();
+  await page.getByRole("listitem").filter({ hasText: /^Receipt/ }).first().getByRole("button", { name: "Void" }).click();
+  await page.getByLabel(/^Reason/).fill("Test void");
+  await page.getByRole("dialog").getByRole("button", { name: /Void/ }).click();
+  await expect(page.getByText(new RegExp(`Voided ${WHEN.source}: Test void`))).toBeVisible();
+  await fitsPhone(page);
 });
 
 test("a visitor scans the poster and staff approve them", async ({ page }) => {

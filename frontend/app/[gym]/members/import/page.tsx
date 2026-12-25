@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useGymPath } from "@/components/account";
 import { Badge, Button, Card, Check, Empty, Form, Loaded, Notice, Page, Row, Rows } from "@/components/ui";
 import { api } from "@/lib/api";
-import { day, phone, rupees } from "@/lib/format";
+import { day, dayTime, phone, rupees } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { ImportBatch, ImportReview } from "@/lib/types";
 
@@ -73,7 +73,7 @@ export default function ImportReviewPage() {
                   <Row
                     key={batch.id}
                     title={batch.file_name}
-                    note={day(batch.created_at)}
+                    note={dayTime(batch.created_at)}
                     end={
                       batch.status === "imported" ? (
                         <Badge tone="warn">Check and confirm</Badge>

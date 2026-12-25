@@ -75,6 +75,7 @@ class Change(BaseModel):
     by_role: str
     decided_name: str | None
     decided_role: str | None
+    decided_at: datetime | None = None
     expires_at: datetime | None
     created_at: datetime
     can_answer: bool
@@ -94,6 +95,7 @@ class Session(BaseModel):
     status: str
     conducted_at: datetime | None = None  # when the coach confirmed it took place
     missed_at: datetime | None = None  # when the coach marked it as missed
+    cancelled_at: datetime | None = None
     moved_to: datetime | None = None  # the session that replaces a missed or cancelled one
     replaces: datetime | None = None  # the session this one replaces
     replacement: Literal["none", "owed", "lost"] | None = None  # empty for older cancellations

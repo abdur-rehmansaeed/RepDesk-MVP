@@ -89,6 +89,7 @@ class Receipt(BaseModel):
     received_by: str | None
     voided_at: datetime | None
     void_reason: str | None
+    imported: bool  # then only the day it was received is known
     member_name: str
     gym_name: str
     gym_address: str | None
@@ -264,6 +265,7 @@ def end_freeze(ctx: Desk, freeze_id: UUID) -> dict[str, int]:
 def read_receipt(ctx: Context, payment_id: UUID) -> dict:
     receipt = ctx.one(
         "select p.id, p.receipt_no, p.amount, p.received_at, p.voided_at, p.void_reason,"
+        " p.import_batch_id is not null as imported,"
         " u.full_name as received_by, m.full_name as member_name, m.balance,"
         " g.name as gym_name, g.address as gym_address, g.phone as gym_phone"
         " from payments p join member_overview m on m.gym_id = p.gym_id and m.id = p.member_id"

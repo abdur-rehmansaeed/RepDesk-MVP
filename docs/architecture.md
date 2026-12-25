@@ -142,6 +142,7 @@ WhatsApp again.
 | 2026-12-25 | A requested time is not reserved. Expired requests are worked out when read | An open request must not block a coach's calendar, and no job has to run on time |
 | 2026-12-25 | The database refuses a new training request while a month with that coach is running, except in its last 7 days | Requested in Task 09. The fee was added again each time "Request training" was used |
 | 2026-12-25 | Weekly hours can be changed only through the signed-in person's own coach profile, checked by row-level security | Requested in Task 09. It overrides the scope, where owner and staff could edit them |
+| 2026-12-25 | Audit log entries older than 24 hours are deleted every hour by a job inside the database (`pg_cron`) | Requested in Task 11. It runs even when the worker or PC is off |
 | 2026-12-24 | `member_overview` works out all members together | One by one took over a minute with 2,000 members, now 0.2 seconds |
 
 More decisions are in [decisions.md](decisions.md) and [progress.md](progress.md).

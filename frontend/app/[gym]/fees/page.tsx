@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useGymPath, useMe } from "@/components/account";
 import { MemberTable } from "@/components/members/table";
 import { Badge, Card, Empty, Field, Loaded, Page, Row, Rows, Tabs } from "@/components/ui";
-import { day, dayTime, rupees, time, today } from "@/lib/format";
+import { day, dayTime, rupees, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { CashDay } from "@/lib/types";
 
@@ -66,7 +66,7 @@ function Cash() {
                       key={payment.id}
                       href={`/${me.gym_slug}/fees/receipts/${payment.id}`}
                       title={payment.member_name}
-                      note={`Receipt ${payment.receipt_no} · ${data.day === data.until ? time(payment.received_at) : dayTime(payment.received_at)} · ${payment.staff_name ?? "–"}`}
+                      note={`Receipt ${payment.receipt_no} · ${dayTime(payment.received_at)} · ${payment.staff_name ?? "–"}${payment.voided_at ? ` · Voided ${dayTime(payment.voided_at)}` : ""}`}
                       end={
                         <span className="flex flex-col items-end gap-1">
                           <span className={payment.voided_at ? "line-through" : "font-semibold"}>{rupees(payment.amount)}</span>

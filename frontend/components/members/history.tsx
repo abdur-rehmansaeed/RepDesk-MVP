@@ -4,8 +4,17 @@ import type { ReactNode } from "react";
 
 import { chargeName } from "@/components/members/status";
 import { Badge, Card, Empty, Row, Rows } from "@/components/ui";
-import { day, rupees } from "@/lib/format";
+import { day, dayTime, rupees } from "@/lib/format";
 import type { Charge, MemberProfile, Membership, Payment } from "@/lib/types";
+
+function discount(charge: Charge): string {
+  if (!charge.discount_amount) return "";
+  const when = charge.discounted_at ? `, ${dayTime(charge.discounted_at)}` : "";
+  return ` · ${rupees(charge.discount_amount)} off: ${charge.discount_reason}${when}`;
+}
+
+/** Only the day is known for an imported payment. */
+const received = (payment: Payment) => (payment.imported ? `${day(payment.received_at)} · imported` : dayTime(payment.received_at));
 
 /** A member's memberships, fees and payments. The desk adds its actions; everyone else only reads. */
 export function History({
@@ -34,8 +43,8 @@ export function History({
                 title={chargeName(charge)}
                 note={
                   charge.voided_at
-                    ? `Voided: ${charge.void_reason}`
-                    : `Due ${day(charge.due_on)}${charge.discount_amount ? ` · ${rupees(charge.discount_amount)} off: ${charge.discount_reason}` : ""}`
+                    ? `Voided ${dayTime(charge.voided_at)}: ${charge.void_reason}`
+                    : `Due ${day(charge.due_on)}${discount(charge)}`
                 }
                 end={
                   <span className="flex flex-col items-end gap-1">
@@ -69,8 +78,8 @@ export function History({
                 title={`Receipt ${payment.receipt_no}`}
                 note={
                   payment.voided_at
-                    ? `Voided: ${payment.void_reason}`
-                    : `${day(payment.received_at)}${payment.imported ? " · imported" : ""}`
+                    ? `${received(payment)} · Voided ${dayTime(payment.voided_at)}: ${payment.void_reason}`
+                    : received(payment)
                 }
                 href={receiptHref?.(payment)}
                 end={<span className={payment.voided_at ? "line-through" : "font-semibold"}>{rupees(payment.amount)}</span>}
@@ -92,7 +101,7 @@ export function History({
                 title={membership.plan_name}
                 note={
                   membership.cancelled_at
-                    ? `Cancelled: ${membership.cancel_reason}`
+                    ? `Cancelled ${dayTime(membership.cancelled_at)}: ${membership.cancel_reason}`
                     : `${day(membership.starts_on)} to ${day(membership.expires_on)}`
                 }
                 end={rupees(membership.agreed_fee)}

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useGymPath, useMe } from "@/components/account";
 import { ActionButton, Button, Dialog, ErrorNote, Field, Form, Loaded, Notice, Select } from "@/components/ui";
 import { api } from "@/lib/api";
-import { day, dayTime, time, today } from "@/lib/format";
+import { day, dayTime, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { CancelPreview, Coach, CoachChange, Session, SessionChange } from "@/lib/types";
 
@@ -189,6 +189,14 @@ function sentence(change: SessionChange): string {
   }[change.status];
 }
 
+/** When it was done, or asked and answered. A request closed by another change has no time of its own. */
+function when(change: SessionChange): string {
+  const asked = `Asked ${dayTime(change.created_at)}`;
+  if (change.status === "expired") return `${asked}. Expired ${dayTime(change.expires_at)}`;
+  if (change.decided_at) return `${asked}. ${change.status === "withdrawn" ? "Withdrawn" : "Answered"} ${dayTime(change.decided_at)}`;
+  return change.status === "applied" ? dayTime(change.created_at) : asked;
+}
+
 const Note = ({ text }: { text: string | null }) => text && <p className="break-words italic">“{text}”</p>;
 
 /** The open request with its buttons, then everything that happened to the session. */
@@ -208,7 +216,7 @@ export function Changes({ session, onChange }: { session: Session; onChange: () 
             <span className="font-semibold">New time asked:</span> {dayTime(open.new_starts_at)}
           </p>
           <p className="text-muted">
-            By {who(open.by_name, open.by_role)}. Answer by {day(open.expires_at)}, {time(open.expires_at!)}.
+            By {who(open.by_name, open.by_role)}. {when(open)}. Answer by {dayTime(open.expires_at)}.
           </p>
           <Note text={open.note} />
           {(open.can_answer || open.can_withdraw) && (
@@ -239,6 +247,7 @@ export function Changes({ session, onChange }: { session: Session; onChange: () 
             {past.map((change) => (
               <li key={change.id} className="break-words">
                 {sentence(change)}
+                <span className="block text-xs">{when(change)}</span>
                 <Note text={change.note} />
               </li>
             ))}

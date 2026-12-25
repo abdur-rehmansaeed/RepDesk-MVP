@@ -66,8 +66,8 @@ def profile(ctx: Context, member_id: UUID) -> dict:
           (select coalesce(jsonb_agg(to_jsonb(x) order by x.due_on desc, x.created_at desc), '[]')
             from (
             select c.id, c.kind, c.description, c.amount, c.discount_amount, c.discount_reason,
-              c.due_on, c.voided_at, c.void_reason, c.created_at, coalesce(o.paid, 0) as paid,
-              coalesce(o.owed, 0) as owed
+              c.discounted_at, c.due_on, c.voided_at, c.void_reason, c.created_at,
+              coalesce(o.paid, 0) as paid, coalesce(o.owed, 0) as owed
             from charges c left join open_charges o on o.gym_id = c.gym_id and o.id = c.id
             where c.gym_id = :gym and c.member_id = :id) x) as charges,
           (select coalesce(jsonb_agg(to_jsonb(x) order by x.receipt_no desc), '[]') from (

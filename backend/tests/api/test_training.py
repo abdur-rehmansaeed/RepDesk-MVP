@@ -9,7 +9,6 @@ from sqlalchemy.exc import DBAPIError
 from app.core.values import at, last_day, today
 from app.modules.booking import router as booking
 from tests.api.test_booking import (
-    TOMORROW,
     G,
     approve,
     balance,
@@ -21,6 +20,7 @@ from tests.api.test_booking import (
     request,
     sessions,
     slot,
+    tomorrow,
     without_approvals,
 )
 from tests.seed import GYM_A, GYM_B, SLUG_B, seed_id
@@ -88,6 +88,7 @@ def test_from_request_to_booking(api):
         row = seen(api, person, made)
         assert row["status"] == "waiting_payment"
         assert row["fee"] == (None if person == "coach" else fee)
+        assert row["requested_at"] and row["decided_at"] is None
     pay(api, member, fee - 1)
     assert "not fully paid" in api.post("owner", f"{R}/{made}/approve", expect=409)["message"]
     pay(api, member, 1)
@@ -100,6 +101,8 @@ def test_from_request_to_booking(api):
 
     api.post("owner", f"{R}/{made}/approve", expect=204)
     api.post("owner", f"{R}/{made}/approve", expect=409)
+    for person in (me, "owner", "staff", "coach"):
+        assert seen(api, person, made)["decided_at"]
     row = seen(api, me, made)
     end = last_day(today(), 1, "month")
     assert (row["status"], row["starts_on"], row["ends_on"]) == ("approved", str(today()), str(end))
@@ -107,7 +110,7 @@ def test_from_request_to_booking(api):
     [option] = api.get(me, f"{G}/booking/options")["coaches"]
     assert option["approved_until"] == str(end)
 
-    first = {"starts_on": str(TOMORROW), "ends_on": str(TOMORROW)}
+    first = {"starts_on": str(tomorrow()), "ends_on": str(tomorrow())}
     final = {"starts_on": str(end), "ends_on": str(end)}
     book(api, me, **slot(COACH, **first))
     book(api, "coach", **slot(COACH, member, **final))
@@ -264,7 +267,7 @@ def test_moving_and_cancelling_inside_the_approved_month(api):
     made = book(api, "staff", **slot(coach, member))["id"]
     [one, two, *_] = sessions(api, coach=coach)
     move = f"{G}/sessions/{one['id']}/reschedule"
-    noon = at(TOMORROW, booking.time(12)).isoformat()
+    noon = at(tomorrow(), booking.time(12)).isoformat()
     end = last_day(today(), 1, "month")
     after = at(end + timedelta(days=1), booking.time(12)).isoformat()
     refusal = api.post("staff", move, {"starts_at": after}, 409)["message"]

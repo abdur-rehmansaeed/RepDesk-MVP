@@ -71,7 +71,7 @@ function Messages({ status }: { status: string }) {
                         <>
                           <span className="block whitespace-pre-line">{item.text}</span>
                           {item.last_error && <span className="block text-red-700">{item.last_error}</span>}
-                          {dayTime(item.sent_at ?? item.created_at)}
+                          {item.sent_at ? `Sent ${dayTime(item.sent_at)}` : `Created ${dayTime(item.created_at)}`}
                         </>
                       }
                       end={<Badge tone={tone}>{label}</Badge>}

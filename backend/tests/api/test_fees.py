@@ -121,7 +121,7 @@ def test_only_the_owner_discounts_with_a_reason(api):
     join(api, member, person="owner", expect=422, discount=4001, discount_reason="Too much")
     join(api, member, person="owner", **discount)
     profile = show(api, member)
-    assert profile["balance"] == 3500
+    assert profile["balance"] == 3500 and profile["charges"][0]["discounted_at"]
     pay(api, member, 3000)
     path = f"{G}/charges/{profile['charges'][0]['id']}/discount"
     api.post("staff", path, {"amount": 100, "reason": "Friend"}, 403)
@@ -129,6 +129,13 @@ def test_only_the_owner_discounts_with_a_reason(api):
     api.post("owner", path, {"amount": 1500, "reason": "Friend"}, 409)
     api.post("owner", path, {"amount": 1000, "reason": "Friend"}, 204)
     assert show(api, member)["balance"] == 0
+    other = api.member()
+    join(api, other)
+    [charge] = show(api, other)["charges"]
+    assert charge["discounted_at"] is None
+    path = f"{G}/charges/{charge['id']}/discount"
+    api.post("owner", path, {"amount": 100, "reason": "Friend"}, 204)
+    assert show(api, other)["charges"][0]["discounted_at"]
 
 
 def test_voiding_a_payment_brings_the_dues_back(api):
@@ -141,7 +148,8 @@ def test_voiding_a_payment_brings_the_dues_back(api):
     assert "once" in api.post("owner", path, {"reason": "Wrong amount"}, 409)["message"]
     profile = show(api, member)
     assert (profile["balance"], profile["payments"][0]["void_reason"]) == (4000, "Wrong amount")
-    assert api.get("staff", f"{G}/receipts/{paid}")["voided_at"]
+    receipt = api.get("staff", f"{G}/receipts/{paid}")
+    assert receipt["voided_at"] and not receipt["imported"]
 
 
 def test_cancelling_a_membership_voids_only_unpaid_charges(api):

@@ -7,7 +7,7 @@ import { ChangeCoachDialog } from "@/components/schedule/changes";
 import { MemberPicker } from "@/components/schedule/member-picker";
 import { ActionButton, Badge, Button, Card, Dialog, Empty, Field, Form, Loaded, Row, Rows, Select, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
-import { addDays, day, rupees, today } from "@/lib/format";
+import { addDays, day, dayTime, rupees, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { BookingOptions, Coach, MemberRow, TrainingRequest } from "@/lib/types";
 
@@ -19,8 +19,10 @@ const STATUS: Record<TrainingRequest["status"], { label: string; tone: Tone }> =
 };
 
 function note(request: TrainingRequest): string {
-  const parts = [`Requested ${day(request.requested_at)}`];
-  if (request.starts_on) parts.push(`approved ${day(request.starts_on)} to ${day(request.ends_on)}`);
+  const parts = [];
+  if (request.requested_at) parts.push(`Requested ${dayTime(request.requested_at)}`);
+  if (request.decided_at) parts.push(`${request.starts_on ? "Approved" : "Rejected"} ${dayTime(request.decided_at)}`);
+  if (request.starts_on) parts.push(`${day(request.starts_on)} to ${day(request.ends_on)}`);
   if (request.fee) parts.push(`${rupees(request.paid ?? 0)} of ${rupees(request.fee)} paid`);
   if (request.reject_reason) parts.push(`reason: ${request.reject_reason}`);
   return parts.join(" · ");

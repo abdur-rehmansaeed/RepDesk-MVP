@@ -101,7 +101,9 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 - An import must insert its records without updating them afterwards, or undo sees them as edited.
 
 **Audit log**
-- Entries cannot be changed or deleted. The person and time are set by the database.
+- Entries cannot be changed. The person and time are set by the database.
+- Entries older than 24 hours are deleted every hour by `app.delete_old_audit_entries()`, which only the database's own
+  scheduler (`pg_cron`) runs. No other delete is possible.
 
 ## Added in Task 04
 
@@ -122,6 +124,8 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 | 0027 missed_sessions | `sessions.missed_at` and `rescheduled_from`, set only through functions |
 | 0028 reschedule_cancel | `session_changes`, owed replacements, requests between coach and member, change of coach |
 | 0029 fee_and_hours | One fee per approved month, weekly hours only through the own coach profile, one old booking approved |
+| 0030 audit_cleanup, 0031 audit_schedule | Audit log entries are deleted after 24 hours, by an hourly job in the database |
+| 0032 timestamps | `charges.discounted_at`, set by the database; when training requests and requests for a new time were answered |
 
 `password_setup_links` is no longer used: there are no links.
 
@@ -177,7 +181,7 @@ R = read, A = add, E = edit, D = delete, – = none. **S** = superadmin, only wh
 - **Linking logins:** a gym can add only a new login. Linking one that already belongs to another gym
   will need its own function.
 - **Support access:** set by the superadmin in `gyms.support_access_until`. It ends by itself at that
-  time. Opening or closing it writes to the gym's audit log, which the owner can read.
+  time. Opening or closing it writes to the gym's audit log, which the owner can read for 24 hours.
 - **Revenue:** staff can read payments, so the API must keep revenue totals from them.
 - **Browser roles:** `anon` and `authenticated` have no access to any table.
 

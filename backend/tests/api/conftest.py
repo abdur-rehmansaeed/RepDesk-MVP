@@ -5,7 +5,9 @@ Supabase sign-in is replaced: a token is just the person's name, and new logins 
 """
 
 import random
+import time
 from contextlib import contextmanager
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,8 +17,17 @@ from sqlalchemy import text
 from app.core import auth, db
 from app.core.config import settings
 from app.core.errors import AppError
+from app.core.values import now
 from app.main import app
 from tests.seed import GYM_A, PEOPLE, SLUG_A, SLUG_B, seed_id
+
+
+@pytest.fixture(autouse=True)
+def one_day_only():
+    """The dates of a test that runs past midnight would not match, so it waits until just after."""
+    if (now() + timedelta(minutes=2, seconds=15)).date() > (now() - timedelta(seconds=15)).date():
+        ready = (now() + timedelta(minutes=3)).replace(hour=0, minute=0, second=15, microsecond=0)
+        time.sleep(max(0, (ready - now()).total_seconds()))
 
 
 @pytest.fixture(scope="session")
@@ -24,7 +35,10 @@ def auth_ids() -> dict[str, UUID]:
     if not settings.database_url.get_secret_value():
         pytest.skip("DATABASE_URL is blank")
     users = auth.admin("GET", "/users?per_page=1000")["users"]
-    return {u.get("email") or f"+{u['phone']}": UUID(u["id"]) for u in users}
+    ids = {u.get("email") or f"+{u['phone']}": UUID(u["id"]) for u in users}
+    if PEOPLE["member"] not in ids:
+        ids[PEOPLE["member"]] = ids.pop(random.choice([i for i in ids if i.startswith("spare")]))
+    return ids
 
 
 class FakeAuth:
@@ -37,6 +51,7 @@ class FakeAuth:
         self.passwords: dict[UUID, str] = {}
         self.logins: dict[str, UUID] = dict(auth_ids)
         self.deleted: list[UUID] = []
+        self.member_ready = False
 
     def create_login(self, login: str, password: str) -> UUID:
         if login in self.logins:
@@ -102,6 +117,23 @@ class Api:
             g=str(seed_id(f"{gym}:gym")),
         )
 
+    def lend_member_login(self) -> None:
+        """If the demo member has no login, they borrow a spare one until the test is rolled back.
+        Signing in as "member" does this too. Not for every test: side by side, they would wait."""
+        self.auth.member_ready = True
+        user = seed_id(f"{GYM_A}:member_user")
+        self.as_user("owner")
+        if self.value("select auth_user_id from users where id = :id", id=user):
+            return
+        login = self.auth.ids[PEOPLE["member"]]
+        self.sql("select app.issue_temp_password(:id, :login)", id=user, login=login)
+        self.as_user("member_user")
+        self.sql(
+            "update users set must_change_password = false, temp_password_expires_at = null"
+            " where id = :id",
+            id=user,
+        )
+
     def sql(self, statement: str, **params):
         return self.conn.execute(text(statement), params)
 
@@ -117,6 +149,8 @@ def api(auth_ids, monkeypatch):
         if not credentials:
             raise AppError(401, "Please sign in.")
         name = credentials.credentials
+        if name == "member" and not api.auth.member_ready:
+            api.lend_member_login()
         # A name with "!" has not entered an authenticator code. An id is a login made in the test.
         login = PEOPLE.get(name.rstrip("!"))
         sub = str(auth_ids[login]) if login else name
@@ -136,7 +170,8 @@ def api(auth_ids, monkeypatch):
                 yield conn
 
         monkeypatch.setattr(db, "begin", begin)
-        yield Api(TestClient(app, raise_server_exceptions=False), conn, fake)
+        api = Api(TestClient(app, raise_server_exceptions=False), conn, fake)
+        yield api
         outer.rollback()
     app.dependency_overrides.clear()
 

@@ -12,8 +12,6 @@ MEMBER = seed_id(f"{GYM_A}:member")
 MEMBER_2 = seed_id(f"{GYM_A}:member2")
 COACH = seed_id(f"{GYM_A}:coach")
 PLAN = seed_id(f"{GYM_A}:plan")
-CHARGE = seed_id(f"{GYM_A}:charge")  # Rs 4,000, of which 2,500 is paid by PAYMENT
-PAYMENT = seed_id(f"{GYM_A}:payment")
 
 
 def add_charge(db, amount=1000, member=MEMBER, batch=None, discount=0):
@@ -51,6 +49,13 @@ ALLOCATE = (
 
 def allocate(db, payment, charge, amount):
     db.run(ALLOCATE, gym=GYM, payment=payment, charge=charge, amount=amount)
+
+
+def part_paid(db):
+    """A new fee of Rs 4,000 with Rs 2,500 paid. Returns the charge and the payment."""
+    charge, payment = add_charge(db, 4000), add_payment(db, 2500)
+    allocate(db, payment, charge, 2500)
+    return charge, payment
 
 
 ADD_MEMBERSHIP = (
@@ -137,16 +142,17 @@ def test_voided_payment_does_not_count_towards_a_charge(db):
 
 def test_discount_cannot_go_below_what_is_paid(db):
     db.act_as("owner")
+    charge, _ = part_paid(db)
     sql = "update charges set discount_amount = :d, discount_reason = 'Friend' where id = :c"
-    db.refused(sql, "already paid", d=1501, c=CHARGE)
-    db.run(sql, d=1500, c=CHARGE)
-    by = db.value("select discounted_by from charges where id = :c", c=CHARGE)
+    db.refused(sql, "already paid", d=1501, c=charge)
+    db.run(sql, d=1500, c=charge)
+    by = db.value("select discounted_by from charges where id = :c", c=charge)
     assert by == seed_id(f"{GYM_A}:owner")
 
 
 def test_only_the_owner_gives_discounts(db):
     db.act_as("staff")
-    add_charge(db)
+    charge = add_charge(db)
     db.refused(
         "insert into charges (gym_id, member_id, kind, amount, discount_amount, discount_reason,"
         " due_on) values (:gym, :member, 'membership', 100, 1, 'Friend', '2030-01-01')",
@@ -155,7 +161,7 @@ def test_only_the_owner_gives_discounts(db):
         member=MEMBER,
     )
     sql = "update charges set discount_amount = 1, discount_reason = 'x' where id = :c"
-    assert db.run(sql, c=CHARGE).rowcount == 0
+    assert db.run(sql, c=charge).rowcount == 0
 
 
 # ---------- Change 3: charges ----------
@@ -165,11 +171,12 @@ VOID_CHARGE = "update charges set voided_at = now(), void_reason = 'Mistake' whe
 
 def test_charge_amount_member_and_row_are_permanent(db):
     db.act_as("owner")
-    db.refused("update charges set amount = 1 where id = :c", "permission denied", c=CHARGE)
+    charge = add_charge(db)
+    db.refused("update charges set amount = 1 where id = :c", "permission denied", c=charge)
     db.refused(
-        "update charges set member_id = :m where id = :c", "permission denied", m=MEMBER_2, c=CHARGE
+        "update charges set member_id = :m where id = :c", "permission denied", m=MEMBER_2, c=charge
     )
-    db.refused("delete from charges where id = :c", "permission denied", c=CHARGE)
+    db.refused("delete from charges where id = :c", "permission denied", c=charge)
 
 
 def test_who_can_void_a_charge(db):
@@ -189,9 +196,10 @@ def test_who_can_void_a_charge(db):
 
 def test_charge_with_a_valid_payment_cannot_be_voided(db):
     db.act_as("owner")
-    db.refused(VOID_CHARGE, "valid payment", c=CHARGE)
-    db.run("update payments set voided_at = now(), void_reason = 'Typo' where id = :p", p=PAYMENT)
-    assert db.run(VOID_CHARGE, c=CHARGE).rowcount == 1
+    charge, payment = part_paid(db)
+    db.refused(VOID_CHARGE, "valid payment", c=charge)
+    db.run("update payments set voided_at = now(), void_reason = 'Typo' where id = :p", p=payment)
+    assert db.run(VOID_CHARGE, c=charge).rowcount == 1
 
 
 # ---------- Change 4: memberships ----------
@@ -275,21 +283,31 @@ def test_import_undo_is_refused_after_a_payment(db, imported):
 
 def test_support_access_opens_expires_and_is_logged(db):
     count = "select count(*) from members where gym_id = :g"
+    entries = "select action, actor_user_id from audit_log where action like 'support%'"
     set_until = "update gyms set support_access_until = now() + cast(:t as interval) where id = :g"
     db.act_as("owner")
     db.refused(set_until, "only the superadmin", t="1 hour", g=GYM)
+    db.run(
+        "insert into members (gym_id, branch_id, full_name, phone, joined_on)"
+        " values (:gym, :branch, 'Test Person', '+923110000000', '2026-01-01')",
+        gym=GYM, branch=BRANCH,
+    )  # fmt: skip
+    members = db.value(count, g=GYM)
+    assert members >= 1
+    db.act_as("superadmin")
+    db.run(set_until, t="-1 second", g=GYM)  # closed, whatever it was before
+    db.act_as("owner")
+    earlier = db.value("select coalesce(max(id), 0) from audit_log")
     db.act_as("superadmin")
     assert db.value(count, g=GYM) == 0
     db.run(set_until, t="1 hour", g=GYM)
-    assert db.value(count, g=GYM) == 2
+    assert db.value(count, g=GYM) == members
     db.run(set_until, t="-1 second", g=GYM)
     assert db.value(count, g=GYM) == 0
     db.act_as("owner")
-    entries = db.run(
-        "select action, actor_user_id from audit_log where action like 'support%' order by id"
-    ).all()
+    new = db.run(entries + " and id > :earlier order by id", earlier=earlier).all()
     superadmin = seed_id("superadmin")
-    assert [tuple(e) for e in entries] == [
+    assert [tuple(e) for e in new] == [
         ("support_access_opened", superadmin),
         ("support_access_closed", superadmin),
     ]
@@ -331,19 +349,36 @@ def test_audit_log_is_append_only(db, person):
     db.refused("delete from audit_log", "permission denied")
 
 
+@pytest.mark.parametrize("person", ["owner", "staff", "coach_user", "member_user", "superadmin"])
+def test_nobody_can_run_the_audit_cleanup(db, person):
+    db.act_as(person)
+    db.run("select set_config('app.audit_cleanup', 'on', true)")
+    db.refused("select app.delete_old_audit_entries()", "permission denied")
+    db.refused("delete from audit_log", "permission denied")
+
+
+def test_audit_entries_older_than_a_day_are_gone(db):
+    """The database deletes them every hour, so the oldest entry is at most 25 hours old."""
+    db.act_as("superadmin")
+    late = "select count(*) from audit_log where created_at < now() - interval '25 hours 5 minutes'"
+    assert db.value("select count(*) from audit_log") > 0
+    assert db.value(late) == 0
+
+
 # ---------- Payments, slugs and bookings ----------
 
 
 def test_payment_can_only_be_voided_once_by_the_owner(db):
     void = "update payments set voided_at = now(), void_reason = 'Typo' where id = :p"
     db.act_as("staff")
-    assert db.run(void, p=PAYMENT).rowcount == 0
+    payment = add_payment(db)
+    assert db.run(void, p=payment).rowcount == 0
     db.act_as("owner")
-    db.refused("update payments set amount = 1 where id = :p", "permission denied", p=PAYMENT)
-    db.refused("delete from payments where id = :p", "permission denied", p=PAYMENT)
-    db.refused("update payments set voided_at = now() where id = :p", "check constraint", p=PAYMENT)
-    db.run(void, p=PAYMENT)
-    db.refused(void, "only be voided, once", p=PAYMENT)
+    db.refused("update payments set amount = 1 where id = :p", "permission denied", p=payment)
+    db.refused("delete from payments where id = :p", "permission denied", p=payment)
+    db.refused("update payments set voided_at = now() where id = :p", "check constraint", p=payment)
+    db.run(void, p=payment)
+    db.refused(void, "only be voided, once", p=payment)
 
 
 def test_retried_payment_is_recorded_once(db):

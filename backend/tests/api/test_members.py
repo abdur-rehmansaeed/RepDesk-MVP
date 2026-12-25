@@ -1,6 +1,9 @@
 from datetime import timedelta
 from uuid import uuid4
 
+from app.core import auth
+from app.core.errors import AppError
+from app.core.tenancy import Context
 from app.core.values import today
 from tests.seed import GYM_A, GYM_B, seed_id
 
@@ -77,6 +80,7 @@ def test_desk_cannot_see_or_change_another_gyms_member(api):
 
 
 def test_phone_change_moves_the_login_and_is_logged(api):
+    api.lend_member_login()
     member = seed_id(f"{GYM_A}:member")
     old = api.get("staff", f"{G}/members/{member}")
     edit = {"full_name": old["full_name"], "joined_on": old["joined_on"]}
@@ -110,6 +114,7 @@ def test_archived_member_loses_their_page_and_can_come_back(api):
 
 
 def test_erasing_removes_the_person_and_keeps_the_money(api):
+    api.lend_member_login()
     member = seed_id(f"{GYM_A}:member")
     api.post("staff", f"{G}/members/{member}/erase", expect=403)
     before = api.get("owner", f"{G}/members/{member}")
@@ -124,6 +129,80 @@ def test_erasing_removes_the_person_and_keeps_the_money(api):
     # The phone number is left nowhere else.
     api.as_user("owner")
     assert api.value("select count(*) from outbox where to_phone = '+923000000001'") == 0
+
+
+def test_the_login_is_deleted_after_every_check_and_with_nothing_locked(api, monkeypatch):
+    api.lend_member_login()
+    member = seed_id(f"{GYM_A}:member")
+    path = f"{G}/members/{member}/erase"
+    before = api.get("owner", f"{G}/members/{member}")
+    for person, where, status in (
+        ("staff", path, 403),
+        ("coach", path, 403),
+        ("member", path, 403),
+        ("owner_b", path, 403),
+        ("owner_b", path.replace("iron-house", "lahore-fitness"), 403),
+        ("owner", f"{G}/members/{uuid4()}/erase", 403),
+    ):
+        api.post(person, where, expect=status)
+    assert api.auth.deleted == []
+
+    def delete_login(auth_id):
+        # Supabase would wait for an open transaction that has changed this person.
+        assert not api.conn.in_nested_transaction()
+        assert api.get("owner", f"{G}/members/{member}") == before
+        api.auth.deleted.append(auth_id)
+
+    monkeypatch.setattr(auth, "delete_login", delete_login)
+    api.post("owner", path, expect=204)
+    assert api.auth.deleted == [api.auth.ids["+923000000001"]]
+    assert api.get("owner", f"{G}/members/{member}")["full_name"] == "Deleted member"
+
+
+def test_a_failed_deletion_can_be_tried_again(api, monkeypatch):
+    api.lend_member_login()
+    member = seed_id(f"{GYM_A}:member")
+    path = f"{G}/members/{member}/erase"
+    before = api.get("owner", f"{G}/members/{member}")
+
+    def fail(*_, **__):
+        raise AppError(503, "Not now")
+
+    # Supabase does not answer: nothing has changed.
+    with monkeypatch.context() as broken:
+        broken.setattr(auth, "delete_login", fail)
+        api.post("owner", path, expect=503)
+    assert api.get("owner", f"{G}/members/{member}") == before
+    # The login is deleted, but saving fails: the member is still there.
+    with monkeypatch.context() as broken:
+        broken.setattr(Context, "audit", fail)
+        api.post("owner", path, expect=503)
+    assert len(api.auth.deleted) == 1
+    assert api.get("owner", f"{G}/members/{member}") == before
+    api.post("owner", path, expect=204)
+    assert api.get("owner", f"{G}/members/{member}")["full_name"] == "Deleted member"
+
+
+def test_a_member_whose_login_is_already_gone_can_be_deleted(api):
+    """What a retry finds: Supabase has deleted the login and emptied auth_user_id."""
+    member, user = api.member(), str(uuid4())
+    api.as_user("owner")
+    api.sql(
+        "insert into users (id, full_name, email) values (:id, 'Test Person', :email)",
+        id=user,
+        email=f"{user}@example.com",
+    )
+    api.sql(
+        "insert into gym_users (gym_id, user_id, role) values (:gym, :id, 'member')",
+        gym=seed_id(f"{GYM_A}:gym"),
+        id=user,
+    )
+    api.sql("update members set user_id = :user where id = :id", user=user, id=member)
+    api.post("owner", f"{G}/members/{member}/erase", expect=204)
+    assert api.auth.deleted == []
+    assert api.get("owner", f"{G}/members/{member}")["full_name"] == "Deleted member"
+    api.as_user("owner")
+    assert api.value("select full_name from users where id = :id", id=user) == "Deleted member"
 
 
 def test_export_has_every_member_and_no_live_formulas(api):

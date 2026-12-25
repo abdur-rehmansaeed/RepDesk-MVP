@@ -3,6 +3,10 @@ import { expect, type Page, test } from "@playwright/test";
 import { fitsPhone, signIn, signOut } from "./helpers";
 
 const GYM = "/test-browser";
+const WHEN = /\d{1,2} [A-Z][a-z]{2,3} \d{4}, \d{1,2}:\d{2} [ap]m/;
+
+// One after the other: several of these book and cancel for the same member and coach.
+test.describe.configure({ mode: "default" });
 
 const approvedCoach = (page: Page) => page.getByLabel("Coach", { exact: true });
 const newPage = async (page: Page) => page.context().browser()!.newPage({ viewport: { width: 375, height: 812 } });
@@ -133,7 +137,7 @@ test("a coach marks an ended session as conducted, without a popup, and sees any
     popups += 1;
     return dialog.dismiss();
   });
-  // The first and last minute of today, so both are on the calendar whatever the time is now.
+  // The first second and the end of today, so both are on the calendar whatever the time is now.
   const date = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
   const ended = {
     id: "00000000-0000-4000-8000-000000000001",
@@ -144,7 +148,7 @@ test("a coach marks an ended session as conducted, without a popup, and sees any
     series_id: null,
     assignment_id: null,
     starts_at: `${date}T00:00:00+05:00`,
-    ends_at: `${date}T00:01:00+05:00`,
+    ends_at: `${date}T00:00:01+05:00`,
     status: "completed",
     conducted_at: null as string | null,
     missed_at: null as string | null,
@@ -160,7 +164,7 @@ test("a coach marks an ended session as conducted, without a popup, and sees any
     id: "00000000-0000-4000-8000-000000000002",
     member_name: "Later Client",
     starts_at: `${date}T23:58:00+05:00`,
-    ends_at: `${date}T23:59:00+05:00`,
+    ends_at: `${date}T23:59:59+05:00`,
     status: "booked",
   };
   await page.route("**/sessions?*", (route) => route.fulfill({ json: [ended, ahead] }));
@@ -181,6 +185,7 @@ test("a coach marks an ended session as conducted, without a popup, and sees any
   works = true;
   await item.getByRole("button", { name: "Mark as conducted" }).click();
   await expect(item.getByText("Conducted", { exact: true })).toBeVisible();
+  await expect(item.getByText(WHEN)).toBeVisible();
   await expect(item).toHaveClass(/bg-emerald-50/);
   await expect(page.getByRole("button", { name: "Mark as conducted" })).toHaveCount(0);
   expect(popups).toBe(0);
@@ -278,9 +283,11 @@ test("training needs payment and the owner's approval before anyone can book it"
   await owner.getByLabel("Reason, shown to the member").fill("Coach is full");
   await owner.getByRole("button", { name: "Reject request" }).click();
   await expect(row(owner)).toContainText("reason: Coach is full");
+  await expect(row(owner)).toContainText(new RegExp(`Requested ${WHEN.source} · Rejected ${WHEN.source}`));
   await fitsPhone(owner);
   await row(owner).getByRole("button", { name: "Approve" }).click();
   await expect(row(owner).getByText("Approved", { exact: true })).toBeVisible();
+  await expect(row(owner)).toContainText(new RegExp(`Approved ${WHEN.source}`));
 
   await coach.reload();
   await coach.getByRole("button", { name: "My clients" }).click();
@@ -321,7 +328,7 @@ for (const [role, login, home] of [
       series_id: null,
       assignment_id: null,
       starts_at: `${date}T00:00:00+05:00`,
-      ends_at: `${date}T00:01:00+05:00`,
+      ends_at: `${date}T00:00:01+05:00`,
       status: "completed",
       conducted_at: null as string | null,
       missed_at: (role === "member" ? `${date}T00:02:00+05:00` : null) as string | null,
@@ -345,7 +352,7 @@ for (const [role, login, home] of [
         return route.fulfill({ status: 409, json: { message: "The coach is already booked." } });
       }
       const { starts_at, note } = route.request().postDataJSON();
-      const asked = { id: "x", kind: "reschedule", status: "waiting", old_starts_at: missed.starts_at, new_starts_at: starts_at, note };
+      const asked = { id: "x", kind: "reschedule", status: "waiting", old_starts_at: missed.starts_at, new_starts_at: starts_at, note, created_at: new Date().toISOString() };
       missed.changes = [{ ...asked, by_name: "Me", by_role: role, expires_at: starts_at, can_answer: false, can_withdraw: true }];
       return route.fulfill({ json: { applied: false } });
     });
@@ -355,6 +362,7 @@ for (const [role, login, home] of [
     const item = page.getByRole("listitem").filter({ hasText: role === "coach" ? "Past Client" : "Test Coach" }).filter({ hasText: "12:00 am" });
     if (role === "coach") await item.getByRole("button", { name: "Mark as missed" }).click();
     await expect(item.getByText("Missed", { exact: true })).toBeVisible();
+    await expect(item.getByText(WHEN)).toBeVisible();
     await expect(item).toHaveClass(/bg-amber-50/);
     await expect(item.getByRole("button", { name: /^Mark as/ })).toHaveCount(0);
     await fitsPhone(page);
@@ -438,6 +446,7 @@ test("coach and member agree on a new time, and a cancelled session gets its rep
   const owed = desk.getByRole("listitem").filter({ hasText: note }).filter({ hasText: "Replacement owed until" }).first();
   await owed.getByText(/^Changes/).click();
   await expect(owed.getByText(/^Cancelled by .*\(coach\)/)).toBeVisible();
+  await expect(owed.getByText(WHEN).last()).toBeVisible();
   await expect(owed.getByText("“Coach is away”")).toBeVisible();
   await fitsPhone(desk);
   await owed.getByRole("button", { name: "Choose a new time" }).click();

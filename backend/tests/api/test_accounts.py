@@ -6,6 +6,7 @@ from app.core import auth
 from app.core.config import settings
 from app.core.db import get_engine
 from app.core.values import normalise_phone
+from scripts.create_test_accounts import TEST_LOGINS
 from tests.seed import GYM_A, GYM_B, PEOPLE, seed_id
 
 
@@ -153,8 +154,10 @@ def test_real_sign_in_and_token():
         pytest.skip("TEST_ACCOUNT_PASSWORD is blank")
     from types import SimpleNamespace
 
-    for login in (PEOPLE["owner"], PEOPLE["member"]):
+    # The gym "Test Browser" is only for tests, so nobody changes these two by hand.
+    for login in (TEST_LOGINS["owner"], TEST_LOGINS["member"]):
         session = auth.sign_in(login, password)
+        assert session, f"{login} cannot sign in. Run scripts.create_test_accounts first"
         claims = auth.read_token(SimpleNamespace(credentials=session["access_token"]))
         assert claims["sub"] == session["user"]["id"]
         assert claims["aal"] == "aal1"
@@ -162,5 +165,5 @@ def test_real_sign_in_and_token():
     forged = f"{header}.{body[:-4]}AAAA.{signature}"
     with pytest.raises(auth.AppError):
         auth.read_token(SimpleNamespace(credentials=forged))
-    assert auth.sign_in(PEOPLE["owner"], "not-the-password") is None
+    assert auth.sign_in(TEST_LOGINS["owner"], "not-the-password") is None
     get_engine()

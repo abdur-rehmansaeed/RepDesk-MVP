@@ -12,17 +12,23 @@ test("owner's numbers open lists that match, staff see no revenue", async ({ pag
   await expect(tile("Cash this month")).toBeVisible();
   await fitsPhone(page);
 
-  const month = number((await tile("Cash this month").innerText()).split("\n").pop()!);
-  await tile("Cash this month").click();
-  await expect(page.getByTestId("cash-total")).toBeVisible();
-  expect(number(await page.getByTestId("cash-total").innerText())).toBe(month);
+  // Other tests add members and payments meanwhile. Then both numbers are read again, and they must be equal.
+  await expect(async () => {
+    await page.goto(`${GYM}/dashboard`);
+    const month = number((await tile("Cash this month").innerText()).split("\n").pop()!);
+    await tile("Cash this month").click();
+    await expect(page.getByTestId("cash-total")).toBeVisible();
+    expect(number(await page.getByTestId("cash-total").innerText())).toBe(month);
+  }).toPass({ timeout: 40_000 });
   await fitsPhone(page);
 
-  await page.goto(`${GYM}/dashboard`);
-  const active = number((await tile("Active").innerText()).split("\n").pop()!);
-  await tile("Active").click();
-  await expect(page.getByLabel("Show")).toHaveValue("active");
-  if (active) await expect(page.getByText(new RegExp(`^${active} members?$`))).toBeVisible();
+  await expect(async () => {
+    await page.goto(`${GYM}/dashboard`);
+    const active = number((await tile("Active").innerText()).split("\n").pop()!);
+    await tile("Active").click();
+    await expect(page.getByLabel("Show")).toHaveValue("active");
+    if (active) await expect(page.getByText(new RegExp(`^${active} members?$`))).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 40_000 });
   await signOut(page);
 
   await signIn(page, "staff@test.example.com");

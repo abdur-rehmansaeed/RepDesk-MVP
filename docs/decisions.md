@@ -165,6 +165,24 @@ This replaces the scope's rule that owner and staff manage a coach's weekly hour
   their hours. If a login is switched off, the last hours stay.
 - A paid booking from before approvals (member m3, 25 Dec 2026) became an approved month, with no new charge.
 
+## Audit log kept for 24 hours (Task 11)
+
+This overrides the scope's audit log, and the rule "never delete existing data", for audit log entries only.
+
+- Entries older than 24 hours are deleted for good, every hour, inside the database. An entry can be up to 25 hours old.
+- Support access entries are included. The scope lets the owner see each opening; now they can see it for one day.
+- After a day nobody can look up who archived or deleted a member, reset a password, or changed a phone number, settings
+  or hours. Payments, voids and discounts still name the person, because those records keep it themselves.
+- Nobody can edit an entry or choose which ones are deleted.
+- Session changes, message delivery, payments, fees and members are kept as before.
+
+## Dates with times (Task 12)
+
+- When something happened is shown as "26 Dec 2026, 12:15 am", in Pakistan time. Due dates, membership dates and session
+  times stay as they were. Gyms have no time zone setting of their own.
+- Only stored times are shown. Discounts have a time from Task 12 on. Imported payments show only their day.
+- The training approval that migration 0029 made for an older booking shows no time of asking or approving.
+
 ## Permissions granted
 
 A. Apply new migrations to the development project. B. Create the `repdesk_worker` login. C. Add

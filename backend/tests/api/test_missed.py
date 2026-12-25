@@ -7,7 +7,6 @@ import pytest
 from app.core.values import at, last_day, today
 from app.modules.booking import router as booking
 from tests.api.test_booking import (
-    TOMORROW,
     G,
     approve,
     balance,
@@ -18,14 +17,20 @@ from tests.api.test_booking import (
     request,
     sessions,
     slot,
+    tomorrow,
     without_approvals,
 )
 from tests.api.test_training import COACH, login_of, own_client
 
+# Just after midnight these minutes are shorter, so that the session is always one of today.
+MINUTE = (
+    "least(interval '1 minute', (now() - app.today()::timestamp at time zone 'Asia/Karachi') / 8)"
+)
 PAST = (
     "insert into sessions (gym_id, branch_id, coach_id, member_id, series_id, starts_at, ends_at)"
-    " select gym_id, branch_id, id, :member, :series, now() - (:ago + 1) * interval '1 minute',"
-    " now() - :ago * interval '1 minute' from coaches where id = :coach returning id"
+    " select gym_id, branch_id, id, :member, :series, now() - (:ago + 1) * t.minute,"
+    f" now() - :ago * t.minute from coaches, (select {MINUTE} as minute) t"
+    " where id = :coach returning id"
 )
 
 
@@ -68,7 +73,7 @@ def test_only_the_coach_marks_and_only_after_the_end(api):
     for person in ("owner", "staff", me):
         api.post(person, path(session, "missed"), expect=403)
         assert seen(api, person, session)["missed_at"] is None
-    refusal = api.post("coach", path(session, "reschedule"), to(TOMORROW), 409)
+    refusal = api.post("coach", path(session, "reschedule"), to(tomorrow()), 409)
     assert "marked as missed" in refusal["message"]
     api.post("coach", path(session, "missed"), expect=204)
     api.post("coach", path(session, "missed"), expect=204)  # a second tap changes nothing
@@ -101,7 +106,7 @@ def test_rescheduling_once_within_the_approved_month(api, who):
     month_end = last_day(today(), 1, "month")
     assert seen(api, person, session)["reschedule_until"] == str(month_end)
 
-    day = TOMORROW + timedelta(days=1)
+    day = tomorrow() + timedelta(days=1)
     move = path(session, "reschedule")
     for body, because in (
         (to(day, 10), "already booked"),
@@ -133,15 +138,15 @@ def test_a_stranger_cannot_reschedule(api):
     session = ended(api, member)
     api.post("coach", path(session, "missed"), expect=204)
     stranger = login_of(api, make_member(api))
-    api.post(stranger, path(session, "reschedule"), to(TOMORROW), 404)
-    api.post("coach_b", path(session, "reschedule"), to(TOMORROW), 403)
-    api.post("coach_b", f"/gyms/lahore-fitness/sessions/{session}/reschedule", to(TOMORROW), 404)
+    api.post(stranger, path(session, "reschedule"), to(tomorrow()), 404)
+    api.post("coach_b", path(session, "reschedule"), to(tomorrow()), 403)
+    api.post("coach_b", f"/gyms/lahore-fitness/sessions/{session}/reschedule", to(tomorrow()), 404)
 
 
 def test_an_older_booking_has_its_own_limit(api):
     own_client(api)
     member = make_member(api, includes_pt=True)
-    last = TOMORROW + timedelta(days=9)
+    last = tomorrow() + timedelta(days=9)
     with without_approvals(api):
         made = book(api, "staff", **slot(COACH, member, ends_on=str(last)))["id"]
         older = ended(api, member, series=made)

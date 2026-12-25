@@ -25,7 +25,7 @@ export function Activity() {
   const activity = useApi<Entry[]>(`${gym}/activity${last ? `?before=${last}` : ""}`);
   return (
     <Card title="Activity">
-      <p className="mb-2 text-sm text-muted">Money, access and settings changes, and anything RepDesk support did. It cannot be edited.</p>
+      <p className="mb-2 text-sm text-muted">Money, access and settings changes, and anything RepDesk support did. Shows the last 24 hours. It cannot be edited.</p>
       <Loaded from={activity}>
         {(entries) => (
           <>

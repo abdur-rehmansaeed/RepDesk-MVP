@@ -14,7 +14,6 @@ from app.core.tenancy import open_context
 from app.core.values import at, last_day, today
 from app.modules.booking import router as booking
 from tests.api.test_booking import (
-    TOMORROW,
     G,
     approve,
     balance,
@@ -25,11 +24,14 @@ from tests.api.test_booking import (
     sessions,
     set_hours,
     slot,
+    tomorrow,
 )
 from tests.api.test_missed import answer, ended, path, to
 from tests.api.test_training import COACH, login_of, own_client, refused
 
-DAY = TOMORROW + timedelta(days=10)
+
+def later_day():
+    return tomorrow() + timedelta(days=10)
 
 
 def row(api, person, session) -> dict:
@@ -58,8 +60,11 @@ def test_the_other_side_must_accept_a_new_time(api, asker):
     asks, answers = ("coach", me) if asker == "coach" else (me, "coach")
     old = row(api, "owner", session)["starts_at"]
     note = {"note": "  Doctor's visit "}
-    assert not api.post(asks, path(session, "reschedule"), to(DAY, **note))["applied"]
-    assert "open request" in api.post(answers, path(session, "reschedule"), to(DAY), 409)["message"]
+    assert not api.post(asks, path(session, "reschedule"), to(later_day(), **note))["applied"]
+    assert (
+        "open request"
+        in api.post(answers, path(session, "reschedule"), to(later_day()), 409)["message"]
+    )
     for person in ("owner", "staff", "coach", me):
         seen = row(api, person, session)
         [change] = seen["changes"]
@@ -67,15 +72,18 @@ def test_the_other_side_must_accept_a_new_time(api, asker):
         assert change["note"] == "Doctor's visit" and change["by_role"] == asker
         assert change["can_answer"] == (person == answers)
         assert change["can_withdraw"] == (person == asks)
+        assert change["created_at"] and change["decided_at"] is None
         assert session in {s["id"] for s in api.get(person, f"{G}/sessions/open")}
     for person in (asks, "owner", "staff"):
         answer(api, person, session, "accept", 403)
     answer(api, answers, session, "withdraw", 403)
     answer(api, answers, session)
     seen = row(api, "owner", session)
-    assert datetime.fromisoformat(seen["starts_at"]) == at(DAY, booking.time(12))
+    assert datetime.fromisoformat(seen["starts_at"]) == at(later_day(), booking.time(12))
     [change] = seen["changes"]
     assert change["status"] == "applied" and change["decided_role"] != asker
+    for person in ("owner", "staff", "coach", me):
+        assert row(api, person, session)["changes"][0]["decided_at"]
     again = f"{G}/session-requests/{change['id']}"
     refusal = api.post(answers, again, {"answer": "decline"}, 409)
     assert "no longer open" in refusal["message"]
@@ -85,24 +93,24 @@ def test_a_member_reschedules_once_and_a_coach_without_limit(api):
     _, me, [session, *_] = client(api)
     for value, person in (("decline", "coach"), ("withdraw", me), ("accept", "coach")):
         assert row(api, me, session)["reschedule_until"]
-        api.post(me, path(session, "reschedule"), to(DAY))
+        api.post(me, path(session, "reschedule"), to(later_day()))
         answer(api, person, session, value)
-    assert "once" in api.post(me, path(session, "reschedule"), to(DAY, 14), 409)["message"]
+    assert "once" in api.post(me, path(session, "reschedule"), to(later_day(), 14), 409)["message"]
     assert row(api, me, session)["reschedule_until"] is None
     for hour in (14, 15):
-        api.post("coach", path(session, "reschedule"), to(DAY, hour))
+        api.post("coach", path(session, "reschedule"), to(later_day(), hour))
         answer(api, me, session)
     assert len(row(api, me, session)["changes"]) == 5
 
 
 def test_the_desk_changes_at_once_and_closes_the_request(api):
     _, me, [session, *_] = client(api)
-    api.post(me, path(session, "reschedule"), to(DAY))
+    api.post(me, path(session, "reschedule"), to(later_day()))
     for hour, person in ((13, "staff"), (14, "owner")):
-        body = to(DAY, hour, note="Hall closed")
+        body = to(later_day(), hour, note="Hall closed")
         assert api.post(person, path(session, "reschedule"), body)["applied"]
     seen = row(api, me, session)
-    assert datetime.fromisoformat(seen["starts_at"]) == at(DAY, booking.time(14))
+    assert datetime.fromisoformat(seen["starts_at"]) == at(later_day(), booking.time(14))
     # In a test every change has the same time, so their order says nothing.
     assert {(c["status"], c["by_role"]) for c in seen["changes"]} == {
         ("closed", "member"),
@@ -118,20 +126,22 @@ def test_the_new_time_must_be_possible(api):
     end = last_day(today(), 1, "month")
     for person in (me, "coach", "staff"):
         for body, because in (
-            (to(TOMORROW + timedelta(days=2), 10), "already booked"),
-            (to(DAY, 18), "does not work"),
+            (to(tomorrow() + timedelta(days=2), 10), "already booked"),
+            (to(later_day(), 18), "does not work"),
             (to(today() - timedelta(days=1)), "has passed"),
             (to(end + timedelta(days=1)), "only be rescheduled until"),
         ):
             assert because in api.post(person, ask, body, 409)["message"]
-    api.post(me, ask, to(DAY, note="x" * 101), 422)
-    api.post(me, ask, {"starts_at": f"{DAY}T12:00:00"}, 422)
+    api.post(me, ask, to(later_day(), note="x" * 101), 422)
+    api.post(me, ask, {"starts_at": f"{later_day()}T12:00:00"}, 422)
     # Taken while waiting: accepting is refused, and the old time stands.
-    api.post(me, ask, to(DAY))
+    api.post(me, ask, to(later_day()))
     book(
         api,
         "staff",
-        **slot(COACH, member, start_time="12:00", starts_on=str(DAY), ends_on=str(DAY)),
+        **slot(
+            COACH, member, start_time="12:00", starts_on=str(later_day()), ends_on=str(later_day())
+        ),
     )
     assert "already booked" in answer(api, "coach", session, expect=409)["message"]
 
@@ -140,15 +150,15 @@ def test_the_cut_off(api):
     _, me, [session, *others] = client(api)
     cut_off(api, 2880)  # tomorrow is now too close
     for person in ("coach", me):
-        refusal = api.post(person, path(session, "reschedule"), to(DAY), 409)
+        refusal = api.post(person, path(session, "reschedule"), to(later_day()), 409)
         assert "too late to reschedule" in refusal["message"]
         assert row(api, person, session)["reschedule_until"] is None
-        early = api.post(person, path(others[-1], "reschedule"), to(TOMORROW, 14), 409)
+        early = api.post(person, path(others[-1], "reschedule"), to(tomorrow(), 14), 409)
         assert "later time" in early["message"]
     late = api.get(me, path(session, "cancel"))
     assert late["sessions"] == 0 and late["stay"] == 1
     assert "too late" in api.post(me, path(session, "cancel"), expect=409)["message"]
-    assert api.post("staff", path(session, "reschedule"), to(TOMORROW, 14))["applied"]
+    assert api.post("staff", path(session, "reschedule"), to(tomorrow(), 14))["applied"]
     api.post("coach", path(session, "cancel"), expect=204)
     assert row(api, me, session)["replacement"] == "owed"
 
@@ -166,24 +176,25 @@ def test_who_owes_a_replacement(api, who):
         [change] = seen["changes"]
         assert change["kind"] == "cancel" and change["note"] == "Ill" and change["by_role"] == who
         assert seen["replacement"] == ("none" if who == "member" else "owed")
+        assert seen["cancelled_at"]
     assert session not in {s["id"] for s in sessions(api, me)}
     if who == "member":
         for other in ("staff", "coach", me):
-            refusal = api.post(other, path(session, "reschedule"), to(DAY), 409)
+            refusal = api.post(other, path(session, "reschedule"), to(later_day()), 409)
             assert "no replacement is owed" in refusal["message"].lower()
         return
     assert seen["replacement_until"] == seen["reschedule_until"] == str(end)
     before = balance(api, member)
-    api.post(me, path(session, "reschedule"), to(DAY))
+    api.post(me, path(session, "reschedule"), to(later_day()))
     answer(api, "coach", session)
     seen = row(api, me, session)
-    assert datetime.fromisoformat(seen["moved_to"]) == at(DAY, booking.time(12))
+    assert datetime.fromisoformat(seen["moved_to"]) == at(later_day(), booking.time(12))
     assert seen["reschedule_until"] is None and balance(api, member) == before
     assert session not in {s["id"] for s in api.get(me, f"{G}/sessions/open")}
     made = next(s for s in sessions(api, me) if s["replaces"])
     # A replacement the coach cancels is owed again. One the member cancels is not.
     api.post("coach", path(made["id"], "cancel"), expect=204)
-    api.post("owner", path(made["id"], "reschedule"), to(DAY, 15))
+    api.post("owner", path(made["id"], "reschedule"), to(later_day(), 15))
     last = next(s for s in sessions(api, me) if s["replaces"])
     api.post(me, path(last["id"], "cancel"), expect=204)
     assert row(api, me, last["id"])["replacement"] == "none"
@@ -196,12 +207,12 @@ def test_a_replacement_is_lost_when_no_time_is_left(api):
     first, second, *rest = [s["id"] for s in sessions(api, coach=coach)]
     end = last_day(today(), 1, "month")
     # The coach is away from the third session on, and on the first day only two hours are left.
-    off = {"starts_at": at(TOMORROW + timedelta(days=1), booking.time()).isoformat()}
+    off = {"starts_at": at(tomorrow() + timedelta(days=1), booking.time()).isoformat()}
     off["ends_at"] = at(end + timedelta(days=1), booking.time()).isoformat()
     api.post("staff", f"{G}/coaches/{coach}/time-off", off, 201)
     today_left = api.get("staff", path(second, "cancel"))["owed"]
     assert today_left == 1  # 11:00 tomorrow, at least
-    set_hours(api, coach, [TOMORROW.isoweekday()], "10:00", "12:00")
+    set_hours(api, coach, [tomorrow().isoweekday()], "10:00", "12:00")
     whole = f"{G}/bookings/{made}/cancel"
     found = api.get("staff", whole)
     assert (found["sessions"], found["owed"], found["stay"]) == (7, 1, 0)
@@ -214,9 +225,9 @@ def test_a_replacement_is_lost_when_no_time_is_left(api):
     assert {s["changes"][0]["note"] for s in kinds} == {"Coach is ill"}
     assert (
         "no replacement"
-        in api.post("owner", path(second, "reschedule"), to(TOMORROW, 11), 409)["message"].lower()
+        in api.post("owner", path(second, "reschedule"), to(tomorrow(), 11), 409)["message"].lower()
     )
-    api.post("owner", path(first, "reschedule"), to(TOMORROW, 11))
+    api.post("owner", path(first, "reschedule"), to(tomorrow(), 11))
 
 
 def test_a_member_cancels_all_that_is_not_too_close(api):
@@ -233,13 +244,13 @@ def test_daily_slots_follow_the_same_rules(api):
     member = own_client(api)
     me = login_of(api, member)
     body = {"coach_id": COACH, "member_id": member, "start_time": "15:00"}
-    api.post("staff", f"{G}/assignments", body | {"starts_on": str(TOMORROW)}, 201)
+    api.post("staff", f"{G}/assignments", body | {"starts_on": str(tomorrow())}, 201)
     first, second, *_ = [s for s in sessions(api, me) if s["assignment_id"]]
-    api.post(me, path(first["id"], "reschedule"), to(TOMORROW))
+    api.post(me, path(first["id"], "reschedule"), to(tomorrow()))
     answer(api, "coach", first["id"])
     api.post("coach", path(second["id"], "cancel"), expect=204)
     expires = api.get("staff", f"{G}/booking/options?member_id={member}")["last_day"]
-    until = min(TOMORROW + timedelta(days=31), datetime.fromisoformat(expires).date())
+    until = min(tomorrow() + timedelta(days=31), datetime.fromisoformat(expires).date())
     assert row(api, me, second["id"])["replacement_until"] == str(until)
     api.as_user("staff")
     slot_id = first["assignment_id"]
@@ -252,7 +263,7 @@ def test_daily_slots_follow_the_same_rules(api):
 def test_a_freeze_owes_nothing(api):
     member, me, _ = client(api)
     membership = api.get("staff", f"{G}/members/{member}")["current_membership_id"]
-    freeze = {"starts_on": str(TOMORROW), "ends_on": str(TOMORROW + timedelta(days=2))}
+    freeze = {"starts_on": str(tomorrow()), "ends_on": str(tomorrow() + timedelta(days=2))}
     done = api.post("staff", f"{G}/memberships/{membership}/freeze", freeze, 201)
     assert done["released_sessions"] == 3 and len(sessions(api, me)) == 4
     assert api.get(me, f"{G}/sessions/open") == []
@@ -262,12 +273,12 @@ def test_only_the_owner_moves_a_member_to_another_coach(api):
     member, me, mine = client(api)
     new, other = make_coach(api), make_member(api)
     approve(api, new, other)
-    taken = slot(new, other, ends_on=str(TOMORROW))
+    taken = slot(new, other, ends_on=str(tomorrow()))
     book(api, "staff", **taken)
     api.post("coach", path(mine[3], "cancel"), expect=204)
     missed = ended(api, member)
     api.post("coach", path(missed, "missed"), expect=204)
-    api.post(me, path(mine[1], "reschedule"), to(DAY))
+    api.post(me, path(mine[1], "reschedule"), to(later_day()))
     where = f"{G}/members/{member}/coach"
     ids = {"from_coach": COACH, "to_coach": new}
     for person in ("staff", "coach", me):
@@ -291,8 +302,8 @@ def test_only_the_owner_moves_a_member_to_another_coach(api):
     # The approved month moved too, so the desk can book the new coach but not the old one.
     book(api, "staff", 409, **slot(COACH, member, start_time="16:00"))
     book(api, "staff", **slot(new, member, start_time="16:00"))
-    api.post("coach", path(mine[1], "reschedule"), to(DAY), 404)
-    api.post("owner", path(missed, "reschedule"), to(DAY, 11))
+    api.post("coach", path(mine[1], "reschedule"), to(later_day()), 404)
+    api.post("owner", path(missed, "reschedule"), to(later_day(), 11))
     assert "no training" in api.post("owner", where, ids, 409)["message"]
 
 
@@ -318,11 +329,11 @@ def test_one_fee_per_approved_month(api):
     for asks, answers, session, hour in steps:
         if session == third:
             api.post("coach", path(third, "cancel"), expect=204)  # so this one is a replacement
-        api.post(asks, path(session, "reschedule"), to(DAY, hour))
+        api.post(asks, path(session, "reschedule"), to(later_day(), hour))
         assert fees() == (1, 0)
         answer(api, answers, session)
         assert fees() == (1, 0)
-    api.post("staff", path(second, "reschedule"), to(DAY, 15))
+    api.post("staff", path(second, "reschedule"), to(later_day(), 15))
     api.post(me, path(first, "cancel"), expect=204)
     api.post("owner", path(second, "cancel"), expect=204)
     assert fees() == (1, 0)
@@ -330,13 +341,13 @@ def test_one_fee_per_approved_month(api):
 
 def test_other_people_and_gyms_are_refused(api):
     _, me, [session, *_] = client(api)
-    api.post(me, path(session, "reschedule"), to(DAY))
+    api.post(me, path(session, "reschedule"), to(later_day()))
     [change] = row(api, me, session)["changes"]
     stranger = login_of(api, make_member(api))
     there = "/gyms/lahore-fitness"
     reply = {"answer": "accept"}
     for person, gym in ((stranger, G), ("coach_b", there), ("staff_b", there), ("owner_b", there)):
-        api.post(person, f"{gym}/sessions/{session}/reschedule", to(DAY), 404)
+        api.post(person, f"{gym}/sessions/{session}/reschedule", to(later_day()), 404)
         api.get(person, f"{gym}/sessions/{session}/cancel", 404)
         api.post(person, f"{gym}/sessions/{session}/cancel", expect=404)
         api.post(person, f"{gym}/session-requests/{change['id']}", reply, 403)

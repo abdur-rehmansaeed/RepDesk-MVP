@@ -60,6 +60,12 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
+## 5. Plans and Reports in the Reply
+
+**Always write the full plan, the questions and the detailed report directly in the reply.**
+
+A file may be saved as well, but never instead. The user must not have to open a file to read them.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

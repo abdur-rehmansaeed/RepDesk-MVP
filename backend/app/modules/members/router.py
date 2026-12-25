@@ -11,7 +11,7 @@ from pydantic import BaseModel, StringConstraints
 
 from app.core import auth
 from app.core.errors import AppError
-from app.core.permissions import Desk, Member, Owner, Support
+from app.core.permissions import Desk, Member, Owner, OwnerVisits, Support
 from app.core.tenancy import Context
 from app.core.values import Name, Phone, today
 from app.modules.accounts.service import create_account, reset_password
@@ -67,6 +67,7 @@ class Charge(BaseModel):
     amount: int
     discount_amount: int
     discount_reason: str | None
+    discounted_at: datetime | None  # none for discounts from before Task 12
     due_on: date
     voided_at: datetime | None
     void_reason: str | None
@@ -265,12 +266,23 @@ def archive_member(ctx: Desk, member_id: UUID, body: Archive) -> None:
 
 
 @router.post("/gyms/{slug}/members/{member_id}/erase", status_code=204)
-def erase_member(ctx: Owner, member_id: UUID) -> None:
-    """Deletes the member's name, phone and login. Their payments stay in the gym's records."""
-    auth_id = ctx.value("select app.erase_member(:id)", id=member_id)
-    ctx.audit("member_erased", "member", member_id)
+def erase_member(visit: OwnerVisits, member_id: UUID) -> None:
+    """Deletes the member's name, phone and login. Their payments stay in the gym's records.
+
+    The login goes first, with no transaction open: Supabase has to change the person's row too, and
+    would wait for ours. If a step fails, the owner can try again, also when the login is gone.
+    """
+    erase = "select app.erase_member(:id)"
+    with visit() as ctx:
+        # Done once and undone, so that every check has passed before the login is deleted.
+        with ctx.conn.begin_nested() as trial:
+            auth_id = ctx.value(erase, id=member_id)
+            trial.rollback()
     if auth_id:
         auth.delete_login(auth_id)
+    with visit() as ctx:
+        ctx.run(erase, id=member_id)
+        ctx.audit("member_erased", "member", member_id)
 
 
 @router.get("/gyms/{slug}/me")

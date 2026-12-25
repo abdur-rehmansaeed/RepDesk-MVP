@@ -97,6 +97,7 @@ def test_owner_tools_stay_in_the_gym(api, model):
 
 @pytest.mark.parametrize("role", ["owner", "member"])
 def test_every_tool_runs_and_changes_nothing(api, model, role):
+    api.lend_member_login()
     days = {"first_day": "2026-12-01", "last_day": "2026-12-31"}
     args = {tools.Days: days, tools.Question: {"question": "towel"}, tools.Nothing: {}}
     args |= {tools.Members: {}, tools.OneMember: {"member_id": str(seed_id(f"{GYM_A}:member"))}}
@@ -113,9 +114,12 @@ def test_limits_for_the_day_and_the_month(api, model, monkeypatch):
     monkeypatch.setattr(limits, "hit", lambda *all: False)
     assert "30 questions" in ask(api, model, "member", expect=429)["message"]
     monkeypatch.setattr(limits, "hit", lambda *all: True)
+    api.as_user("owner")
+    used = api.value("select used from app.ai_usage()")  # real questions of this month count too
     api.as_user("superadmin")
     api.sql(
-        "update gym_accounts set ai_monthly_tokens = 100 where gym_id = :id",
+        "update gym_accounts set ai_monthly_tokens = :most where gym_id = :id",
+        most=used + 100,
         id=seed_id(f"{GYM_A}:gym"),
     )
     ask(api, model, "member")  # uses 120

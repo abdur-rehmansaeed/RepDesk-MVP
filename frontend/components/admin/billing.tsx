@@ -2,7 +2,7 @@
 
 import { ActionButton, Badge, Card, Empty, Field, Form, Row, Rows } from "@/components/ui";
 import { api } from "@/lib/api";
-import { day, rupees, today } from "@/lib/format";
+import { day, dayTime, rupees, today } from "@/lib/format";
 import type { GymDetail, Invoice } from "@/lib/types";
 
 const month = (value: string) =>
@@ -44,7 +44,7 @@ export function Billing({ gym, onChange }: { gym: GymDetail; onChange: () => voi
                 note={`${rupees(invoice.amount)} · due ${day(invoice.due_on)}`}
                 end={
                   invoice.received_at ? (
-                    <Badge tone="good">Received {day(invoice.received_at)}</Badge>
+                    <Badge tone="good">Received {dayTime(invoice.received_at)}</Badge>
                   ) : invoice.due_on < today() ? (
                     <Badge tone="bad">Overdue</Badge>
                   ) : (

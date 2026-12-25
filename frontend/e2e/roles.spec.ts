@@ -6,7 +6,7 @@ const PEOPLE = [
   { name: "owner", login: "owner1@example.com", home: "/iron-house/dashboard", refused: ["/iron-house/me", "/iron-house/coach/schedule"] },
   { name: "staff", login: "staff1@example.com", home: "/iron-house/dashboard", refused: ["/iron-house/settings", "/iron-house/assistant"] },
   { name: "coach", login: "coach1@example.com", home: "/iron-house/coach/schedule", refused: ["/iron-house/members", "/iron-house/fees"] },
-  { name: "member", login: "0300 0000001", home: "/iron-house/me", refused: ["/iron-house/members", "/iron-house/dashboard"] },
+  { name: "member", login: "0300 0000003", home: "/test-browser/me", refused: ["/test-browser/members", "/test-browser/dashboard"] },
 ];
 
 for (const { name, login, home, refused } of PEOPLE) {
@@ -14,7 +14,7 @@ for (const { name, login, home, refused } of PEOPLE) {
     await signIn(page, login);
     await page.waitForURL(`**${home}`);
     await fitsPhone(page);
-    for (const path of [...refused, home.replace("iron-house", "lahore-fitness"), "/admin/gyms"]) {
+    for (const path of [...refused, home.replace(/^\/[^/]+/, "/lahore-fitness"), "/admin/gyms"]) {
       await page.goto(path);
       await expect(page.getByText("This page is not for your account")).toBeVisible();
     }

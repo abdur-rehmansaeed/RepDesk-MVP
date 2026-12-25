@@ -15,7 +15,13 @@ from app.modules.booking import router as booking
 from tests.seed import GYM_A, SLUG_A, SLUG_B, seed_id
 
 G = f"/gyms/{SLUG_A}"
-TOMORROW = today() + timedelta(days=1)
+
+
+def tomorrow():
+    """Worked out when it is needed, so a run may pass midnight."""
+    return today() + timedelta(days=1)
+
+
 WEEK = [1, 2, 3, 4, 5, 6, 7]
 
 
@@ -81,8 +87,8 @@ def make_member(api, pays=True, starts=None, **plan) -> str:
 
 def slot(coach, member=None, **changes) -> dict:
     body = {"key": str(uuid4()), "coach_id": coach, "member_id": member, "weekdays": WEEK}
-    body |= {"start_time": "10:00", "starts_on": str(TOMORROW)}
-    body |= {"ends_on": str(TOMORROW + timedelta(days=6))}
+    body |= {"start_time": "10:00", "starts_on": str(tomorrow())}
+    body |= {"ends_on": str(tomorrow() + timedelta(days=6))}
     return body | changes
 
 
@@ -146,10 +152,10 @@ def test_the_list_shows_the_first_real_session(api):
     """A booking for Mondays that starts on a Friday has no session that Friday."""
     coach, member = make_coach(api), make_member(api)
     approve(api, coach, member)
-    first = TOMORROW + timedelta(days=2)
+    first = tomorrow() + timedelta(days=2)
     made = book(api, "staff", **slot(coach, member, weekdays=[first.isoweekday()]))["id"]
     [listed] = [b for b in api.get("staff", f"{G}/bookings") if b["id"] == made]
-    assert listed["starts_on"] == str(TOMORROW)
+    assert listed["starts_on"] == str(tomorrow())
     assert datetime.fromisoformat(listed["first_session"]) == at(first, booking.time(10))
     assert [s["starts_at"] for s in sessions(api, coach=coach)] == [listed["first_session"]]
 
@@ -159,14 +165,14 @@ def test_clashes_are_listed_and_nothing_is_booked_until_they_are_dropped(api):
     first, member = make_member(api), make_member(api)
     approve(api, coach, first)
     approve(api, coach, member)
-    book(api, "staff", **slot(coach, first, ends_on=str(TOMORROW)))
+    book(api, "staff", **slot(coach, first, ends_on=str(tomorrow())))
     body = slot(coach, member, start_time="10:30")
     days = api.post("staff", f"{G}/booking/check", body)["days"]
     assert [d["problem"] for d in days] == ["The coach is already booked"] + [None] * 6
     refused = book(api, "staff", 409, **body)
     assert refused["code"] == "clash"
     assert len(sessions(api, coach=coach)) == 1 and balance(api, member) == 0
-    book(api, "staff", **body, skip=[str(TOMORROW)])
+    book(api, "staff", **body, skip=[str(tomorrow())])
     assert len(sessions(api, coach=coach)) == 7
 
 
@@ -185,7 +191,7 @@ def test_who_may_not_book(api):
     assert "expired" in book(api, "staff", 409, **slot(coach, expired))["message"]
     assert "no membership" in book(api, "staff", 409, **slot(coach, api.member()))["message"]
     member = make_member(api)
-    late = str(TOMORROW + timedelta(days=60))
+    late = str(tomorrow() + timedelta(days=60))
     long = slot(coach, member, ends_on=late)
     assert "one month" in book(api, "staff", 422, **long)["message"]
     after = slot(coach, member, starts_on=str(today() + timedelta(days=20)))
@@ -273,7 +279,7 @@ def test_member_books_for_themselves_and_is_held_to_the_limit(api):
     api.post(me, f"{G}/bookings/{made['id']}/cancel")
 
     # Tomorrow is too close to cancel, so that session stays. The fee belongs to the month.
-    soon = slot(coach, start_time="15:00", ends_on=str(TOMORROW))
+    soon = slot(coach, start_time="15:00", ends_on=str(tomorrow()))
     late = book(api, me, **soon)["id"]
     assert api.post(me, f"{G}/bookings/{late}/cancel")["fee_cancelled"] is None
     left = [s for s in sessions(api, me) if s["series_id"] == late]
@@ -426,8 +432,8 @@ def test_only_the_coach_sets_their_hours(api):
     api.put("coach", week, hours, 204)
     assert [h["weekday"] for h in api.get("owner", week)["hours"]] == [2]
     # Days off stay open to the coach, the owner and staff.
-    off = {"starts_at": at(TOMORROW, booking.time()).isoformat()}
-    off["ends_at"] = at(TOMORROW + timedelta(days=1), booking.time()).isoformat()
+    off = {"starts_at": at(tomorrow(), booking.time()).isoformat()}
+    off["ends_at"] = at(tomorrow() + timedelta(days=1), booking.time()).isoformat()
     for person in ("coach", "owner", "staff"):
         api.post(person, f"{G}/coaches/{mine}/time-off", off, 201)
 
@@ -447,13 +453,13 @@ def test_time_off_lists_booked_sessions_which_can_be_moved(api):
     coach = make_coach(api)
     with without_approvals(api):
         book(api, "staff", **slot(coach, make_member(api, includes_pt=True)))
-    day = {"starts_at": at(TOMORROW, booking.time()).isoformat()}
-    day["ends_at"] = at(TOMORROW + timedelta(days=1), booking.time()).isoformat()
+    day = {"starts_at": at(tomorrow(), booking.time()).isoformat()}
+    day["ends_at"] = at(tomorrow() + timedelta(days=1), booking.time()).isoformat()
     [hit] = api.post("staff", f"{G}/coaches/{coach}/time-off", day, 201)
     move = f"{G}/sessions/{hit['id']}/reschedule"
     refused = api.post("staff", move, {"starts_at": day["starts_at"][:11] + "12:00:00+05:00"}, 409)
     assert "day off" in refused["message"]
-    noon = at(TOMORROW + timedelta(days=1), booking.time(12))
+    noon = at(tomorrow() + timedelta(days=1), booking.time(12))
     assert api.post("staff", move, {"starts_at": noon.isoformat()})["applied"]
     [moved] = [s for s in sessions(api, coach=coach) if s["id"] == hit["id"]]
     assert datetime.fromisoformat(moved["starts_at"]) == noon
@@ -464,7 +470,7 @@ def test_time_off_lists_booked_sessions_which_can_be_moved(api):
 def test_assigned_trainer_holds_the_slot_every_day(api):
     coach, member = make_coach(api, "general"), make_member(api)
     body = {"coach_id": coach, "member_id": member, "start_time": "10:00"}
-    body["starts_on"] = str(TOMORROW)
+    body["starts_on"] = str(tomorrow())
     days = api.post("staff", f"{G}/assignments", body, 201)["days"]
     assert days == 30 and len(sessions(api, coach=coach)) == 30
     assert balance(api, member) == 0
@@ -538,7 +544,7 @@ def test_100_people_at_once_get_one_booking(auth_ids, monkeypatch):
         )
 
     def attempt(member: str) -> int:
-        body = booking.NewBooking(**slot(coach, member, ends_on=str(TOMORROW)))
+        body = booking.NewBooking(**slot(coach, member, ends_on=str(tomorrow())))
         try:
             with open_context(token, "test-messages") as ctx:
                 booking.book(ctx, body)

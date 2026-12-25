@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { ActionButton, Card, Dialog, Notice, Row, Rows, TempPassword } from "@/components/ui";
 import { api } from "@/lib/api";
-import { day, dayTime } from "@/lib/format";
+import { dayTime } from "@/lib/format";
 import type { GymDetail, NewLogin } from "@/lib/types";
 
 export function Overview({ gym, onChange }: { gym: GymDetail; onChange: () => void }) {
@@ -20,7 +20,7 @@ export function Overview({ gym, onChange }: { gym: GymDetail; onChange: () => vo
         <Rows>
           <Row title={gym.owner_name ?? "No owner"} note={gym.owner_email} />
           <Row title="Last sign-in" end={dayTime(gym.owner_last_sign_in)} />
-          <Row title="Gym created" end={day(gym.created_at)} />
+          <Row title="Gym created" end={dayTime(gym.created_at)} />
         </Rows>
         <ActionButton
           confirm={`Give ${gym.owner_name} a new temporary password? Their current one stops working.`}

@@ -66,6 +66,7 @@ export type Charge = {
   amount: number;
   discount_amount: number;
   discount_reason: string | null;
+  discounted_at: string | null;
   due_on: string;
   voided_at: string | null;
   void_reason: string | null;
@@ -311,6 +312,7 @@ export type Session = {
   status: "booked" | "completed" | "cancelled";
   conducted_at: string | null;
   missed_at: string | null;
+  cancelled_at: string | null;
   moved_to: string | null;
   replaces: string | null;
   reschedule_until: string | null;
@@ -332,7 +334,9 @@ export type SessionChange = {
   by_role: string;
   decided_name: string | null;
   decided_role: string | null;
+  decided_at: string | null;
   expires_at: string | null;
+  created_at: string;
   can_answer: boolean;
   can_withdraw: boolean;
 };
@@ -391,7 +395,8 @@ export type TrainingRequest = {
   starts_on: string | null;
   ends_on: string | null;
   reject_reason: string | null;
-  requested_at: string;
+  requested_at: string | null;
+  decided_at: string | null;
 };
 
 export type Client = { id: string; full_name: string; phone: string | null; can_book: boolean };

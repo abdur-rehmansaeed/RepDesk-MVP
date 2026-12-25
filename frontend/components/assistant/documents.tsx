@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useGymPath } from "@/components/account";
 import { ActionButton, Badge, Button, Card, Dialog, Empty, Field, Form, Loaded, Row, Rows, TextArea, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
-import { day } from "@/lib/format";
+import { dayTime } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { GymDocument } from "@/lib/types";
 
@@ -84,7 +84,7 @@ export function Documents() {
                     title={item.title}
                     note={
                       <>
-                        Changed {day(item.updated_at)}
+                        Changed {dayTime(item.updated_at)}
                         {item.last_error && <span className="block text-red-700">{item.last_error}</span>}
                       </>
                     }

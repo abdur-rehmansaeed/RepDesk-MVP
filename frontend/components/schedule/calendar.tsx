@@ -7,7 +7,7 @@ import { useGymPath, useMe } from "@/components/account";
 import { CancelDialog, ChangeCoachDialog, Changes, ReplacementButton, replacementOf, RescheduleDialog } from "@/components/schedule/changes";
 import { ActionButton, Badge, Button, Card, Empty, Loaded } from "@/components/ui";
 import { api } from "@/lib/api";
-import { addDays, day, time, today, weekday } from "@/lib/format";
+import { addDays, day, dayTime, time, today, weekday } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { Session } from "@/lib/types";
 
@@ -47,6 +47,7 @@ export function SessionItem({
   const ended = session.status !== "cancelled" && new Date(session.ends_at) <= new Date();
   const unmarked = ended && !session.conducted_at && !session.missed_at;
   const replacement = replacementOf(session);
+  const marked = session.conducted_at ?? session.missed_at ?? session.cancelled_at;
   const colour = session.status === "cancelled" ? "border-line bg-page" : session.conducted_at ? "border-emerald-300 bg-emerald-50" : session.missed_at ? "border-amber-300 bg-amber-50" : "border-line bg-white";
   return (
     <li className={`rounded-lg border p-2.5 text-sm ${colour}`}>
@@ -62,6 +63,7 @@ export function SessionItem({
       {session.conducted_at && <Badge tone="good">Conducted</Badge>}
       {session.missed_at && <Badge tone="warn">Missed</Badge>}
       {session.status === "cancelled" && <Badge tone="bad">Cancelled</Badge>}
+      {marked && <p className="text-muted">{dayTime(marked)}</p>}
       {replacement === "owed" && <p className="mt-1 font-medium text-amber-900">Replacement owed until {day(session.replacement_until)}</p>}
       {replacement === "lost" && <p className="mt-1 text-muted">Replacement lost</p>}
       {session.moved_to && (
