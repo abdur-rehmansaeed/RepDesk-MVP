@@ -308,6 +308,7 @@ export type Session = {
   starts_at: string;
   ends_at: string;
   status: "booked" | "completed" | "cancelled";
+  conducted_at: string | null;
 };
 
 export type Assignment = {
@@ -333,12 +334,36 @@ export type BookingOptions = {
   last_day: string | null;
   separate_fee: boolean;
   cutoff_minutes: number;
-  coaches: { id: string; display_name: string; monthly_pt_fee: number; session_minutes: number; hours: WorkingHours[] }[];
+  coaches: {
+    id: string;
+    display_name: string;
+    monthly_pt_fee: number;
+    session_minutes: number;
+    hours: WorkingHours[];
+    approved_from: string | null;
+    approved_until: string | null;
+  }[];
 };
 
-export type BookingCheck = { days: { date: string; problem: string | null }[]; fee: number; minutes: number };
+export type BookingCheck = { days: { date: string; problem: string | null }[]; minutes: number };
 
-export type Client = { id: string; full_name: string; phone: string | null };
+export type TrainingRequest = {
+  id: string;
+  member_id: string;
+  member_name: string;
+  coach_id: string;
+  coach_name: string;
+  status: "waiting_payment" | "waiting_approval" | "approved" | "rejected";
+  fee_paid: boolean;
+  fee: number | null;
+  paid: number | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  reject_reason: string | null;
+  requested_at: string;
+};
+
+export type Client = { id: string; full_name: string; phone: string | null; can_book: boolean };
 
 export type DashboardPerson = Pick<
   MemberRow,

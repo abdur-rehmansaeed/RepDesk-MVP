@@ -377,6 +377,8 @@ def test_overlapping_bookings_are_refused(db):
         " values (:c, :g, :b, 'Second', 'general')",
         c=other_coach, g=GYM, b=BRANCH,
     )  # fmt: skip
+    # Where training is included, no approval is needed.
+    db.run("update gym_settings set pt_fee_mode = 'included' where gym_id = :g", g=GYM)
     db.act_as("staff")
     sql = (
         "insert into sessions (gym_id, branch_id, coach_id, member_id, starts_at, ends_at)"

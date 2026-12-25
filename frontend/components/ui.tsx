@@ -54,17 +54,19 @@ export function ActionButton({
   action,
   confirm,
   look = "secondary",
+  className,
   children,
 }: {
   action: () => Promise<unknown>;
   confirm?: string;
   look?: Look;
+  className?: string;
   children: ReactNode;
 }) {
   const { busy, error, run } = useAction();
   return (
     <span className="inline-flex flex-col gap-1">
-      <Button look={look} busy={busy} onClick={() => (!confirm || window.confirm(confirm)) && run(action)}>
+      <Button look={look} className={className} busy={busy} onClick={() => (!confirm || window.confirm(confirm)) && run(action)}>
         {children}
       </Button>
       {error && <ErrorNote>{error.message}</ErrorNote>}

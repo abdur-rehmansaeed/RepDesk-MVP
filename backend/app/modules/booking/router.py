@@ -40,7 +40,6 @@ class Day(BaseModel):
 
 class Check(BaseModel):
     days: list[Day]
-    fee: int  # what this booking adds to the dues
     minutes: int
 
 
@@ -50,6 +49,8 @@ class BookableCoach(BaseModel):
     monthly_pt_fee: int
     session_minutes: int
     hours: list[Hours]
+    approved_from: date | None = None  # one entry per approved month; empty if training is included
+    approved_until: date | None = None
 
 
 class Options(BaseModel):
@@ -80,6 +81,7 @@ class Client(BaseModel):
     id: UUID
     full_name: str
     phone: str | None
+    can_book: bool
 
 
 def settings_of(ctx: Context) -> dict:
@@ -175,6 +177,27 @@ def one_month_after(day: date) -> date:
     return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
+def approved_months(ctx: Context, member_id: UUID) -> list[dict]:
+    """Paid months the owner approved for this member and that are not over."""
+    return ctx.all(
+        "select coach_id, starts_on, ends_on from app.training_list()"
+        " where member_id = :id and status = 'approved' and ends_on >= app.today()"
+        " order by coach_name, starts_on",
+        id=member_id,
+    )
+
+
+def check_approval(ctx: Context, coach: dict, member_id: UUID, body: Slot) -> None:
+    months = [m for m in approved_months(ctx, member_id) if m["coach_id"] == coach["id"]]
+    if any(m["starts_on"] <= body.starts_on and body.ends_on <= m["ends_on"] for m in months):
+        return
+    name = coach["display_name"]
+    if not months:
+        raise AppError(409, f"Training with {name} needs payment and the owner's approval first.")
+    spans = " and ".join(f"{m['starts_on']:%d %b %Y} to {m['ends_on']:%d %b %Y}" for m in months)
+    raise AppError(409, f"Training with {name} is approved for {spans}. Choose days inside it.")
+
+
 def check_slot(ctx: Context, body: Slot) -> tuple[dict, dict, dict, list[Day]]:
     coach = working_coach(ctx, body.coach_id)
     settings = settings_of(ctx)
@@ -192,6 +215,8 @@ def check_slot(ctx: Context, body: Slot) -> tuple[dict, dict, dict, list[Day]]:
     if body.starts_on < state["starts_on"]:
         first = f"{state['starts_on']:%d %b %Y}"
         raise AppError(409, f"The membership starts on {first}.")
+    if settings["pt_fee_mode"] == "separate":
+        check_approval(ctx, coach, state["id"], body)
     span = (body.ends_on - body.starts_on).days + 1
     dates = [body.starts_on + timedelta(days=n) for n in range(span)]
     dates = [day for day in dates if day.isoweekday() in body.weekdays]
@@ -215,10 +240,18 @@ def booking_options(ctx: Anyone, member_id: UUID | None = None) -> Options:
         " and (cast(:own as uuid) is null or c.id = :own) order by c.display_name",
         own=ctx.coach_id if ctx.role == "coach" else None,
     )
+    separate = settings["pt_fee_mode"] == "separate"
+    if separate:
+        found = {coach["id"]: coach for coach in coaches}
+        coaches = [
+            found[m["coach_id"]] | {"approved_from": m["starts_on"], "approved_until": m["ends_on"]}
+            for m in approved_months(ctx, state["id"])
+            if m["coach_id"] in found
+        ]
     return Options(
         refusal=refusal(ctx, state, settings),
         last_day=state["last_day"],
-        separate_fee=settings["pt_fee_mode"] == "separate",
+        separate_fee=separate,
         cutoff_minutes=settings["booking_cutoff_minutes"],
         coaches=coaches,
     )
@@ -227,9 +260,8 @@ def booking_options(ctx: Anyone, member_id: UUID | None = None) -> Options:
 @router.post("/booking/check")
 def check_booking(ctx: Anyone, body: Slot) -> Check:
     """Every date of the booking, and what stands in its way. Saves nothing."""
-    coach, settings, _, days = check_slot(ctx, body)
-    fee = coach["monthly_pt_fee"] if settings["pt_fee_mode"] == "separate" else 0
-    return Check(days=days, fee=fee, minutes=coach["session_minutes"])
+    coach, _, _, days = check_slot(ctx, body)
+    return Check(days=days, minutes=coach["session_minutes"])
 
 
 @router.post("/booking", status_code=201)
@@ -273,7 +305,6 @@ def book(ctx: Anyone, body: NewBooking) -> dict[str, UUID]:
         minutes=coach["session_minutes"],
         starts=[at(day.date, body.start_time) for day in days],
     )
-    ctx.run("select app.add_pt_charge(:key)", key=body.key)
     ctx.audit("booking_made", "booking", body.key, sessions=len(days))
     return {"id": body.key}
 
@@ -312,10 +343,12 @@ def list_sessions(
 
 @router.get("/clients")
 def list_clients(ctx: Coach) -> list[Client]:
-    """The members this coach trains or has trained."""
+    """The members this coach trains, has trained or is approved to train."""
     return ctx.all(
-        "select id, full_name, phone from members where gym_id = :gym and archived_at is null"
-        " order by lower(full_name)"
+        "select id, full_name, phone, (select pt_fee_mode from gym_settings where gym_id = :gym)"
+        "   = 'included' or id in (select member_id from app.training_list()"
+        "   where status = 'approved' and ends_on >= app.today()) as can_book"
+        " from members where gym_id = :gym and archived_at is null order by lower(full_name)"
     )
 
 
@@ -343,16 +376,35 @@ def cancel_session(ctx: Anyone, session_id: UUID) -> None:
     ctx.audit("session_cancelled", "session", session_id)
 
 
+@router.post("/sessions/{session_id}/conducted", status_code=204)
+def mark_conducted(ctx: Coach, session_id: UUID) -> None:
+    """The coach confirms that their session took place. The database checks that it has ended."""
+    session = ctx.one(
+        "select conducted_at from sessions where gym_id = :gym and id = :id", id=session_id
+    )
+    if session["conducted_at"]:
+        return
+    if not ctx.value("select app.mark_conducted(:id)", id=session_id):
+        raise AppError(409, "Only a session that has ended can be marked as conducted.")
+    ctx.audit("session_conducted", "session", session_id)
+
+
 @router.post("/bookings/{series_id}/cancel")
 def cancel_booking(ctx: Anyone, series_id: UUID) -> dict[str, bool | None]:
-    """Cancels what is left of it. Says whether the fee was cancelled too, but not to a coach."""
-    ctx.one(
+    """Cancels what is left of it.
+
+    For bookings made before training needed approval, it says whether the fee was cancelled too,
+    but not to a coach. Later ones have no fee of their own: it belongs to the approved month.
+    """
+    series = ctx.one(
         "update booking_series set status = 'cancelled' where gym_id = :gym and id = :id"
-        " and status = 'active' returning id",
+        " and status = 'active' returning training_request_id",
         id=series_id,
     )
     ctx.run(f"{CANCEL} and series_id = :id", id=series_id, user=ctx.user_id, cutoff=cutoff(ctx))
-    fee_cancelled = ctx.value("select app.cancel_pt_charge(:id)", id=series_id)
+    fee_cancelled = None
+    if not series["training_request_id"]:
+        fee_cancelled = ctx.value("select app.cancel_pt_charge(:id)", id=series_id)
     ctx.audit("booking_cancelled", "booking", series_id, fee_cancelled=fee_cancelled)
     return {"fee_cancelled": None if ctx.role == "coach" else fee_cancelled}
 

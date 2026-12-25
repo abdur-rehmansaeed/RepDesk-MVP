@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useGymPath } from "@/components/account";
 import { ActionButton, Button, Dialog, Empty, ErrorNote, Field, Form, Loaded, Notice, Row, Rows, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
-import { addDays, clock, day, monthAfter, rupees, today, weekday } from "@/lib/format";
+import { addDays, clock, day, monthAfter, today, weekday } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { BookingCheck, BookingOptions, Series, WorkingHours } from "@/lib/types";
 
@@ -25,23 +25,34 @@ export function startTimes(hours: WorkingHours[], weekdays: number[], length: nu
     .map(clockOf);
 }
 
+/** Why some days cannot be chosen, or nothing when the coach works every day. */
+function closedDays(name: string, worksOn: Set<number>): string | undefined {
+  if (worksOn.size === 0) return `${name} has not set any working hours yet.`;
+  if (worksOn.size === 7) return undefined;
+  return `${name} only works on ${WEEKDAYS.filter((_, index) => worksOn.has(index + 1)).join(", ")}.`;
+}
+
 function BookingForm({ memberId, options, onDone }: { memberId?: string; options: BookingOptions; onDone: () => void }) {
   const gym = useGymPath();
   const [key] = useState(() => crypto.randomUUID());
-  const [coachId, setCoachId] = useState(options.coaches[0].id);
+  const [choice, setChoice] = useState(0); // one per approved month, so a coach can be listed twice
   const [weekdays, setWeekdays] = useState<number[]>([]);
-  const [startsOn, setStartsOn] = useState(addDays(today(), 1));
+  const [firstDay, setFirstDay] = useState(addDays(today(), 1));
   const [endsOn, setEndsOn] = useState<string>();
   const [time, setTime] = useState("");
   const [checked, setChecked] = useState<{ slot: string; result: BookingCheck }>();
 
-  const coach = options.coaches.find((option) => option.id === coachId)!;
+  const coach = options.coaches[choice];
+  const from = [today(), coach.approved_from ?? today()].sort()[1];
+  const until = [options.last_day!, coach.approved_until ?? options.last_day!].sort()[0];
+  const startsOn = firstDay < from ? from : firstDay > until ? until : firstDay;
   const worksOn = new Set(coach.hours.map((block) => block.weekday));
+  const closed = closedDays(coach.display_name, worksOn);
   const days = weekdays.filter((value) => worksOn.has(value));
   const times = startTimes(coach.hours, days, coach.session_minutes);
-  const longest = [addDays(monthAfter(startsOn), -1), options.last_day!].sort()[0];
+  const longest = [addDays(monthAfter(startsOn), -1), until].sort()[0];
   const body = {
-    coach_id: coachId,
+    coach_id: coach.id,
     member_id: memberId ?? null,
     weekdays: days,
     start_time: times.includes(time) ? time : (times[0] ?? ""),
@@ -73,11 +84,11 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
         onDone();
       }}
     >
-      <Select label="Coach" value={coachId} onChange={(event) => setCoachId(event.target.value)}>
-        {options.coaches.map((option) => (
-          <option key={option.id} value={option.id}>
+      <Select label="Coach" value={choice} onChange={(event) => setChoice(Number(event.target.value))}>
+        {options.coaches.map((option, index) => (
+          <option key={index} value={index}>
             {option.display_name}
-            {options.separate_fee && ` · ${rupees(option.monthly_pt_fee)}`}
+            {option.approved_from && ` · ${day(option.approved_from)} to ${day(option.approved_until)}`}
           </option>
         ))}
       </Select>
@@ -103,6 +114,7 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
             );
           })}
         </div>
+        {closed && <p className="mt-1.5 text-sm text-muted">{closed}</p>}
       </fieldset>
       {days.length > 0 && times.length === 0 && <Notice tone="warn">{coach.display_name} has no time that fits all these days.</Notice>}
       {times.length > 0 && (
@@ -115,7 +127,7 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
         </Select>
       )}
       <div className="grid grid-cols-2 gap-3">
-        <Field label="First day" type="date" min={today()} max={options.last_day!} value={startsOn} onChange={(event) => event.target.value && setStartsOn(event.target.value)} required />
+        <Field label="First day" type="date" min={from} max={until} value={startsOn} onChange={(event) => event.target.value && setFirstDay(event.target.value)} required />
         <Field label="Last day" type="date" min={startsOn} max={longest} value={body.ends_on} onChange={(event) => setEndsOn(event.target.value)} required />
       </div>
       {result && (
@@ -128,11 +140,6 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
               </li>
             ))}
           </ul>
-          {result.fee > 0 && (
-            <p className="mt-3 border-t border-line pt-3">
-              Training fee: <strong>{rupees(result.fee)}</strong>, paid at the desk.
-            </p>
-          )}
           {clashes.length > 0 && <p className="mt-3">Nothing is booked yet. Leave out the days that are not free, or change the time.</p>}
         </div>
       )}
@@ -147,7 +154,9 @@ export function Booking({ memberId, onDone }: { memberId?: string; onDone: () =>
     <Loaded from={options}>
       {(data) => {
         if (data.refusal) return <ErrorNote>{data.refusal}</ErrorNote>;
-        if (data.coaches.length === 0) return <Empty>No personal trainer is available yet.</Empty>;
+        if (data.coaches.length === 0) {
+          return <Empty>{data.separate_fee ? "Booking opens once a trainer is requested, paid for and approved by the owner." : "No personal trainer is available yet."}</Empty>;
+        }
         return <BookingForm memberId={memberId} options={data} onDone={onDone} />;
       }}
     </Loaded>

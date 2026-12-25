@@ -19,6 +19,7 @@ from app.modules.members.router import router as members
 from app.modules.plans.router import router as plans
 from app.modules.reports.router import router as reports
 from app.modules.signup.router import router as signup
+from app.modules.training.router import router as training
 from app.modules.whatsapp.admin import router as whatsapp_admin
 from app.modules.whatsapp.router import router as messages
 from app.modules.whatsapp.webhook import router as webhook
@@ -57,6 +58,7 @@ for router in (
     signup,
     coaches,
     booking,
+    training,
     reports,
     assistant,
     documents,

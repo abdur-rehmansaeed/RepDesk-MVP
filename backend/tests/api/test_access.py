@@ -26,6 +26,7 @@ ALL = {"owner", "staff", "coach", "member"}
 DESK = {"owner", "staff"}
 TRAINERS = {"owner", "staff", "coach"}
 COACH = {"coach"}
+REQUESTER = {"owner", "staff", "member"}
 CHAT = {"owner", "member"}
 OWNER = {"owner"}
 MEMBER = {"member"}
@@ -96,8 +97,13 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("GET", f"{G}/sessions"): ALL,
     ("GET", f"{G}/clients"): COACH,
     ("POST", f"{G}/sessions/{{session_id}}/cancel"): ALL,
+    ("POST", f"{G}/sessions/{{session_id}}/conducted"): COACH,
     ("POST", f"{G}/bookings/{{series_id}}/cancel"): ALL,
     ("POST", f"{G}/sessions/{{session_id}}/move"): TRAINERS,
+    ("GET", f"{G}/training-requests"): ALL,
+    ("POST", f"{G}/training-requests"): REQUESTER,
+    ("POST", f"{G}/training-requests/{{request_id}}/approve"): OWNER,
+    ("POST", f"{G}/training-requests/{{request_id}}/reject"): OWNER,
     ("GET", f"{G}/poster"): DESK,
     ("GET", f"{G}/signups"): DESK,
     ("POST", f"{G}/signups/{{request_id}}/approve"): DESK,

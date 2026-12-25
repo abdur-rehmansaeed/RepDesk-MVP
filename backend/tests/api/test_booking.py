@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -53,6 +54,36 @@ def slot(coach, member=None, **changes) -> dict:
     return body | changes
 
 
+def request(api, coach, member, person="staff", expect=201):
+    body = {"coach_id": coach, "member_id": member}
+    return api.post(person, f"{G}/training-requests", body, expect)
+
+
+def pay(api, member, amount):
+    body = {"key": str(uuid4()), "amount": amount}
+    return api.post("staff", f"{G}/members/{member}/payments", body, 201)["payment_id"]
+
+
+def approve(api, coach, member) -> str:
+    """The whole way to one approved month: request, full payment, approval."""
+    made = request(api, coach, member)["id"]
+    if owed := balance(api, member):
+        pay(api, member, owed)
+    api.post("owner", f"{G}/training-requests/{made}/approve", expect=204)
+    return made
+
+
+@contextmanager
+def without_approvals(api):
+    """Sessions added in here carry no approval, like those from before approvals existed."""
+    mode = "update gym_settings set pt_fee_mode = :mode where gym_id = :gym"
+    api.as_user("owner")
+    api.sql(mode, mode="included", gym=seed_id(f"{GYM_A}:gym"))
+    yield
+    api.as_user("owner")
+    api.sql(mode, mode="separate", gym=seed_id(f"{GYM_A}:gym"))
+
+
 def book(api, person, expect=201, **body):
     return api.post(person, f"{G}/booking", body, expect)
 
@@ -66,22 +97,25 @@ def balance(api, member) -> int:
     return api.get("staff", f"{G}/members/{member}")["balance"]
 
 
-def test_booking_takes_every_day_and_adds_the_fee_once(api):
+def test_booking_takes_every_day_and_adds_no_second_fee(api):
     coach, member = make_coach(api), make_member(api)
+    approve(api, coach, member)
     body = slot(coach, member)
     checked = api.post("staff", f"{G}/booking/check", body)
-    assert len(checked["days"]) == 7 and checked["fee"] == 5000
+    assert len(checked["days"]) == 7
     assert not any(day["problem"] for day in checked["days"])
     book(api, "staff", **body)
     book(api, "staff", **body)  # a retry
     assert len(sessions(api, coach=coach)) == 7
-    assert balance(api, member) == 5000
+    assert balance(api, member) == 0
 
 
 def test_clashes_are_listed_and_nothing_is_booked_until_they_are_dropped(api):
     coach = make_coach(api)
-    book(api, "staff", **slot(coach, make_member(api), ends_on=str(TOMORROW)))
-    member = make_member(api)
+    first, member = make_member(api), make_member(api)
+    approve(api, coach, first)
+    approve(api, coach, member)
+    book(api, "staff", **slot(coach, first, ends_on=str(TOMORROW)))
     body = slot(coach, member, start_time="10:30")
     days = api.post("staff", f"{G}/booking/check", body)["days"]
     assert [d["problem"] for d in days] == ["The coach is already booked"] + [None] * 6
@@ -94,6 +128,7 @@ def test_clashes_are_listed_and_nothing_is_booked_until_they_are_dropped(api):
 
 def test_only_working_hours_can_be_booked(api):
     coach, member = make_coach(api), make_member(api)
+    approve(api, coach, member)
     for start in ("08:30", "16:30", "17:00"):
         refused = book(api, "staff", 409, **slot(coach, member, start_time=start))
         assert "does not work" in refused["message"]
@@ -123,6 +158,7 @@ def test_early_renewal_does_not_stop_bookings(api):
     plan = api.get("staff", f"{G}/members/{member}/renewal")["current_plan_id"]
     body = {"key": str(uuid4()), "plan_id": plan, "amount_received": 3000}
     api.post("staff", f"{G}/members/{member}/memberships", body, 201)
+    approve(api, coach, member)
     book(api, "staff", **slot(coach, member))
 
 
@@ -140,14 +176,23 @@ def test_overdue_dues_and_included_plans(api):
     assert balance(api, included) == 0
 
 
-def test_cancelling_a_booking_cancels_an_unpaid_fee_only(api):
+def test_cancelling_an_older_booking_cancels_an_unpaid_fee_only(api):
+    """Bookings from before approvals have their own fee and keep the old rule."""
     coach = make_coach(api)
     for paid, left in ((0, 0), (1000, 4000)):
-        member = make_member(api)
-        made = book(api, "staff", **slot(coach, member))["id"]
+        member = make_member(api, includes_pt=True)
+        with without_approvals(api):
+            made = book(api, "staff", **slot(coach, member))["id"]
+        api.as_user("staff")
+        api.sql(
+            "insert into charges (gym_id, member_id, booking_series_id, kind, amount, due_on)"
+            " values (:gym, :member, :series, 'personal_training', 5000, app.today())",
+            gym=seed_id(f"{GYM_A}:gym"),
+            member=member,
+            series=made,
+        )
         if paid:
-            body = {"key": str(uuid4()), "amount": paid}
-            api.post("staff", f"{G}/members/{member}/payments", body, 201)
+            pay(api, member, paid)
         answer = api.post("staff", f"{G}/bookings/{made}/cancel")
         assert answer["fee_cancelled"] == (not paid)
         assert balance(api, member) == left and sessions(api, coach=coach) == []
@@ -164,10 +209,11 @@ def test_member_books_for_themselves_and_is_held_to_the_limit(api):
         " where id = :id",
         id=login["id"],
     )
+    approve(api, coach, member)
+    approve(api, coach, other)
     made = book(api, me, **slot(coach, other))  # the other member's id is ignored
     mine = sessions(api, me)
     assert len(mine) == 7 and {s["member_id"] for s in mine} == {member}
-    assert balance(api, member) == 5000 and balance(api, other) == 0
     assert api.get(me, f"{G}/booking/options")["refusal"] is None
 
     settings = api.get("owner", f"{G}/settings") | {"booking_cutoff_minutes": 2880}
@@ -182,17 +228,17 @@ def test_member_books_for_themselves_and_is_held_to_the_limit(api):
     api.post(me, f"{G}/bookings/{theirs['id']}/cancel", expect=404)
     api.post(me, f"{G}/bookings/{made['id']}/cancel")
 
-    # Tomorrow is too close to cancel, so that session stays, and so does the fee.
-    before = balance(api, member)
+    # Tomorrow is too close to cancel, so that session stays. The fee belongs to the month.
     soon = slot(coach, start_time="15:00", ends_on=str(TOMORROW))
     late = book(api, me, **soon)["id"]
-    assert not api.post(me, f"{G}/bookings/{late}/cancel")["fee_cancelled"]
+    assert api.post(me, f"{G}/bookings/{late}/cancel")["fee_cancelled"] is None
     left = [s for s in sessions(api, me) if s["series_id"] == late]
-    assert len(left) == 1 and balance(api, member) == before + 5000
+    assert len(left) == 1 and balance(api, member) == 0
 
 
 def test_coach_sees_and_books_only_their_own_clients(api):
     other_coach, client = make_coach(api), make_member(api)
+    approve(api, other_coach, client)
     book(api, "staff", **slot(other_coach, client))
     mine = {s["coach_id"] for s in sessions(api, "coach")}
     me = str(seed_id(f"{GYM_A}:coach"))
@@ -209,9 +255,88 @@ def test_coach_sees_and_books_only_their_own_clients(api):
     api.post("coach", f"{G}/sessions/{theirs}/cancel", expect=404)
 
 
+LONG_AGO = 400 * 24 * 60
+
+
+def demo_session(api, minutes_ago: int) -> str:
+    """A one-hour session of the demo coach and member that started this long ago."""
+    api.as_user("owner")
+    # Make room among the real sessions of today. Rolled back like everything else.
+    api.sql(
+        "update sessions set status = 'cancelled'"
+        " where ends_at > now() and starts_at < now() + interval '1 day'"
+    )
+    with without_approvals(api):
+        made = api.value(
+            "insert into sessions (gym_id, branch_id, coach_id, member_id, starts_at, ends_at)"
+            " select c.gym_id, c.branch_id, c.id, :member, t.starts, t.starts + interval '1 hour'"
+            " from coaches c, (select now() - :ago * interval '1 minute' as starts) t"
+            " where c.id = :coach returning id",
+            member=seed_id(f"{GYM_A}:member"),
+            ago=minutes_ago,
+            coach=seed_id(f"{GYM_A}:coach"),
+        )
+    return str(made)
+
+
+def test_a_coach_marks_an_ended_session_as_conducted_and_everyone_sees_it(api):
+    session = demo_session(api, LONG_AGO)
+    path = f"{G}/sessions/{session}/conducted"
+    dates = {"start": str(today() - timedelta(days=401)), "days": 3}
+
+    def seen(person):
+        found = api.get(person, f"{G}/sessions", params=dates)
+        return next(s for s in found if s["id"] == session)
+
+    assert seen("coach")["conducted_at"] is None
+    for person in ("owner", "staff", "member"):
+        api.post(person, path, expect=403)
+    api.post("coach", path, expect=204)
+    marked = seen("coach")
+    assert marked["conducted_at"] and marked["status"] == "completed"
+    api.post("coach", path, expect=204)  # a second tap changes nothing
+    for person in ("owner", "staff", "coach", "member"):
+        assert seen(person)["conducted_at"] == marked["conducted_at"]
+
+
+def test_only_an_ended_session_of_your_own_can_be_marked(api):
+    for started in (-60, 30):  # in an hour, and running now
+        session = demo_session(api, started)
+        refused = api.post("coach", f"{G}/sessions/{session}/conducted", expect=409)
+        assert "has ended" in refused["message"]
+    cancelled = demo_session(api, LONG_AGO)
+    api.sql("update sessions set status = 'cancelled' where id = :id", id=cancelled)
+    api.post("coach", f"{G}/sessions/{cancelled}/conducted", expect=409)
+    other = make_coach(api)
+    client = make_member(api)
+    approve(api, other, client)
+    book(api, "staff", **slot(other, client))
+    theirs = sessions(api, coach=other)[0]["id"]
+    api.post("coach", f"{G}/sessions/{theirs}/conducted", expect=404)
+
+
+def test_the_days_a_member_can_choose_follow_the_coachs_hours(api):
+    coach, member = make_coach(api), make_member(api)
+    approve(api, coach, member)
+
+    def days_open(*weekdays):
+        hours = [{"weekday": d, "start_time": "09:00", "end_time": "17:00"} for d in weekdays]
+        api.put("staff", f"{G}/coaches/{coach}/week", {"hours": hours}, 204)
+        params = {"member_id": member}
+        coaches = api.get("staff", f"{G}/booking/options", params=params)["coaches"]
+        return [h["weekday"] for c in coaches if c["id"] == coach for h in c["hours"]]
+
+    assert days_open(1) == [1]
+    assert days_open(1, 3, 5) == [1, 3, 5]
+    book(api, "staff", **slot(coach, member, weekdays=[1, 3, 5]))
+    assert len(sessions(api, coach=coach)) == 3
+
+
 def test_time_off_lists_booked_sessions_which_can_be_moved(api):
+    """An older booking, so it can still move to another coach."""
     coach, second = make_coach(api), make_coach(api)
-    book(api, "staff", **slot(coach, make_member(api)))
+    with without_approvals(api):
+        book(api, "staff", **slot(coach, make_member(api, includes_pt=True)))
     day = {"starts_at": at(TOMORROW, booking.time()).isoformat()}
     day["ends_at"] = at(TOMORROW + timedelta(days=1), booking.time()).isoformat()
     [hit] = api.post("staff", f"{G}/coaches/{coach}/time-off", day, 201)
@@ -264,7 +389,7 @@ def test_100_people_at_once_get_one_booking(auth_ids, monkeypatch):
         plan = ctx.value("select id from plans where gym_id = :gym")
         ctx.run(
             "insert into coaches (id, gym_id, branch_id, display_name, coach_type, monthly_pt_fee)"
-            " values (:id, :gym, :branch, 'Test Coach', 'personal', 5000)",
+            " values (:id, :gym, :branch, 'Test Coach', 'personal', 0)",
             id=coach,
             branch=branch,
         )
@@ -288,6 +413,12 @@ def test_100_people_at_once_get_one_booking(auth_ids, monkeypatch):
             " select :gym, i, :plan, app.today(), app.today() + 30, 0 " + ids,
             ids=members,
             plan=plan,
+        )
+        # A coach without a fee: nothing to pay, so the owner can approve at once.
+        ctx.run("select app.request_training(i, :coach) " + ids, ids=members, coach=coach)
+        ctx.run(
+            "select app.approve_training(id) from app.training_list() where coach_id = :coach",
+            coach=coach,
         )
 
     def attempt(member: str) -> int:

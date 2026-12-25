@@ -40,6 +40,7 @@ docs/                  all documentation; task reports in reports/
 | whatsapp | `admin` (connection), `webhook` (from Meta), `router` (messages and rules), `messages` (texts), `meta` (real and practice sender) |
 | signup | Poster, public form, approval |
 | coaches, booking | Hours, days off, assigned trainers; calendar and training bookings |
+| training | Requests for a personal trainer, and the owner's approval |
 | reports | Owner dashboard, superadmin analytics |
 | assistant | `ai` (provider), `documents`, `knowledge` (search), `tools` (fixed questions), `router` (chat) |
 
@@ -134,6 +135,8 @@ WhatsApp again.
 | 2026-12-23 | Lists and totals use one database view, `member_overview` | Numbers on the dashboard always match the lists behind them |
 | 2026-12-23 | Slow work (AI answers, reading files) does not hold a database connection | Supabase's pooler allows only 15 |
 | 2026-12-23 | Uploaded documents keep their text, not the file | Less private data to store. The storage bucket holds logos only |
+| 2026-12-24 | A session counts as conducted only when its coach marks it, after it has ended | The time passing does not prove that it took place |
+| 2026-12-25 | Where training has a separate fee, a paid request and the owner's approval come before any booking. Database triggers check it | Requested in Task 06. Checking only in the API or on screen could be skipped |
 | 2026-12-24 | `member_overview` works out all members together | One by one took over a minute with 2,000 members, now 0.2 seconds |
 
 More decisions are in [decisions.md](decisions.md) and [progress.md](progress.md).

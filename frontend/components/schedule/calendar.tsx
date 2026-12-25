@@ -71,11 +71,13 @@ export function SessionItem({
   onChange: () => void;
 }) {
   const gym = useGymPath();
-  const isMember = useMe().role === "member";
+  const { role } = useMe();
+  const isMember = role === "member";
   const [moving, setMoving] = useState(false);
   const open = session.status === "booked" && new Date(session.starts_at) > new Date();
+  const ended = session.status !== "cancelled" && new Date(session.ends_at) <= new Date();
   return (
-    <li className="rounded-lg border border-line bg-white p-2.5 text-sm">
+    <li className={`rounded-lg border p-2.5 text-sm ${session.conducted_at ? "border-emerald-300 bg-emerald-50" : "border-line bg-white"}`}>
       {showDate && <p className="text-muted">{day(session.starts_at)}</p>}
       <p className="font-semibold tabular-nums">
         {time(session.starts_at)} – {time(session.ends_at)}
@@ -85,7 +87,19 @@ export function SessionItem({
         {showCoach && !isMember && `${session.coach_name} · `}
         {session.assignment_id ? "Daily slot" : "Personal training"}
       </p>
-      {session.status === "completed" && <Badge>Done</Badge>}
+      {session.conducted_at && <Badge tone="good">Conducted</Badge>}
+      {ended && !session.conducted_at && role !== "coach" && <Badge>Ended</Badge>}
+      {ended && !session.conducted_at && role === "coach" && (
+        <ActionButton
+          className="mt-1 px-2! whitespace-normal!"
+          action={async () => {
+            await api(`${gym}/sessions/${session.id}/conducted`, { method: "POST" });
+            onChange();
+          }}
+        >
+          Mark as conducted
+        </ActionButton>
+      )}
       {open && (
         <div className="-mx-2 mt-1 flex flex-wrap">
           {!isMember && (

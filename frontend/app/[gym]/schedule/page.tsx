@@ -7,15 +7,17 @@ import { Booking, Bookings } from "@/components/schedule/booking";
 import { Calendar } from "@/components/schedule/calendar";
 import { CoachHours } from "@/components/schedule/hours";
 import { MemberPicker } from "@/components/schedule/member-picker";
+import { AllRequests } from "@/components/schedule/requests";
 import { ActionButton, Button, Card, Dialog, Empty, Field, Form, Loaded, Notice, Page, Row, Rows, Select, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
 import { addDays, clock, day, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { Assignment, Coach, MemberRow, Series } from "@/lib/types";
+import type { Assignment, Coach, GymSettings, MemberRow, Series } from "@/lib/types";
 
 const TABS = [
   { value: "calendar", label: "Calendar" },
   { value: "bookings", label: "Bookings" },
+  { value: "requests", label: "Requests" },
   { value: "trainers", label: "Assigned trainers" },
   { value: "hours", label: "Coach hours" },
 ];
@@ -120,7 +122,10 @@ function AllBookings({ version, onChange }: { version: number; onChange: () => v
 }
 
 export default function SchedulePage() {
-  const coaches = useApi<Coach[]>(`${useGymPath()}/coaches`);
+  const gym = useGymPath();
+  const coaches = useApi<Coach[]>(`${gym}/coaches`);
+  const settings = useApi<GymSettings>(`${gym}/settings`);
+  const included = settings.data?.pt_fee_mode === "included"; // nothing to request then
   const [tab, setTab] = useState("calendar");
   const [coachId, setCoachId] = useState("");
   const [open, setOpen] = useState<"book" | "assign">();
@@ -141,7 +146,7 @@ export default function SchedulePage() {
         </>
       }
     >
-      <Tabs items={TABS} value={tab} onChange={setTab} />
+      <Tabs items={TABS.filter((item) => item.value !== "requests" || !included)} value={tab} onChange={setTab} />
       <Loaded from={coaches}>
         {(all) => {
           const working = all.filter((coach) => coach.is_active);
@@ -163,6 +168,7 @@ export default function SchedulePage() {
               )}
               {tab === "calendar" && <Calendar coachId={chosen || undefined} version={version} />}
               {tab === "bookings" && <AllBookings version={version} onChange={refresh} />}
+              {tab === "requests" && <AllRequests />}
               {tab === "trainers" && <Assignments version={version} onChange={refresh} />}
               {tab === "hours" && <CoachHours key={chosen} coachId={chosen} />}
               {open === "assign" && <AssignDialog coaches={working.filter((coach) => coach.coach_type !== "personal")} onClose={() => setOpen(undefined)} onDone={refresh} />}

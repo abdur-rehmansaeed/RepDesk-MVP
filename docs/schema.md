@@ -21,7 +21,7 @@ Applied migrations are never edited. A change goes in a new file.
 | Import | `import_batches` `import_rows` |
 | WhatsApp | `meta_apps` `whatsapp_accounts` `message_templates` `reminder_rules` `outbox` `inbound_messages` `message_events` |
 | Signup | `signup_links` `signup_requests` |
-| Schedule | `coach_availability` `coach_time_off` `trainer_assignments` `booking_series` `sessions` |
+| Schedule | `coach_availability` `coach_time_off` `trainer_assignments` `training_requests` `booking_series` `sessions` |
 | Assistant | `documents` `chunks` `chat_threads` `chat_messages` |
 | Audit | `audit_log` |
 | Limits | `rate_limits` |
@@ -37,6 +37,9 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 - **Fees:** a member has `memberships` on a plan. `charges` are money owed, `payments` are cash
   received, and `payment_allocations` says which payment paid which charge.
 - **Schedule:** a `trainer_assignment` or `booking_series` creates dated `sessions`.
+- **Training approval:** a `training_request` is for one member and one coach. Its fee is the `charge` that
+  points to it. New bookings and sessions point to the approved request they use. Older ones, and those in
+  gyms that include training, have none.
 - **Messages:** `outbox` holds messages to send, and `message_events` their delivery status.
 
 ## Worked out, not stored
@@ -65,6 +68,17 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 
 **Schedule**
 - A coach or a member cannot have two overlapping sessions in a gym. Cancelled sessions do not count.
+- `completed` only means the time has passed. `conducted_at` means the coach confirmed the session took place.
+  Only its own coach can set it, once the session has ended, and never on a cancelled session.
+- Where training has a separate fee, a new booking or session needs an approved request for the same member and
+  coach that covers its dates and is fully paid. The fee mode is read from `gym_settings`, not from the caller.
+- Only the owner can approve or reject. Approval needs full payment after any discount. The month starts that
+  day, or the day after the month already approved with that coach.
+- There is one open request per member and coach. After a paid request is rejected, no new one can be made for
+  that coach, but the owner can still approve the old one.
+- Rejecting removes the fee only if nothing was paid.
+- A session booked under an approval can move only inside that month, with the same coach. A cancelled session
+  cannot be booked again. Only the system adds daily slots.
 
 **Import**
 - `app.undo_import(gym, batch)` voids the imported payments and charges, cancels the memberships and
@@ -89,6 +103,8 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 | 0020 dashboards | Totals per gym for the superadmin, without names |
 | 0021 assistant, 0022 vector_access | Embeddings (768 numbers), search index, monthly use |
 | 0023 faster_overview | The two views, fast enough for 2,000 members |
+| 0025 conducted_sessions | `sessions.conducted_at`, set only through `app.mark_conducted` |
+| 0026 training_approval | `training_requests`, its functions, and the checks on new bookings and sessions |
 
 `password_setup_links` is no longer used: there are no links.
 
@@ -130,6 +146,7 @@ R = read, A = add, E = edit, D = delete, – = none. **S** = superadmin, only wh
 | signup_requests | – | R E | R E | – | – |
 | coach_availability, coach_time_off | – | R A E D | R A E D | R; A E D own | R |
 | trainer_assignments | – | R A E | R A E | R own | R own |
+| training_requests | – | Functions only: see all, request, approve, reject | Functions only: see all, request | Functions only: see own, no amounts | Functions only: see own, request |
 | booking_series, sessions | – | R A E | R A E | R A E own clients | R A own, cancel |
 | documents, chunks | – | R A E D | – | – | R |
 | chat_threads, chat_messages | – | R A own | – | – | R A own |

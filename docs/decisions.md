@@ -110,6 +110,21 @@ The user's answers for Task 04. Where these differ from the scope, these win.
 47. Browser and load tests use their own gyms, named "Test ...". They stay afterwards.
 48. New rules apply from now on. Existing demo records are not altered.
 
+## Change to F7: approval before personal training (Task 06)
+
+In gyms with a separate training fee, this replaces answers 38 and 39 for new bookings. It also replaces the
+scope's rule that a separate-fee booking is confirmed before cash is paid.
+
+- The member requests a coach, or the desk does it for them. The monthly fee is added to the dues at that moment.
+- Once it is fully paid, the owner approves one month with that coach. Only then can anyone book, staff and
+  owner included. Bookings in that month add no further fee, and cancelling one removes none.
+- The month starts on the approval day. A request for the next month can be approved early and follows on.
+- Payments still go to the oldest dues first (answer 16). An unpaid request does not count as overdue for
+  "no new bookings while dues are overdue".
+- If the payment is voided after approval, new bookings stop until it is paid again. Booked sessions stay.
+- A freeze or an expired membership does not extend the month.
+- Gyms that include training, daily trainers and existing bookings work as before.
+
 ## Permissions granted
 
 A. Apply new migrations to the development project. B. Create the `repdesk_worker` login. C. Add

@@ -71,6 +71,7 @@ class Session(BaseModel):
     starts_at: datetime
     ends_at: datetime
     status: str
+    conducted_at: datetime | None = None  # when the coach confirmed it took place
 
 
 class CoachWeek(BaseModel):
