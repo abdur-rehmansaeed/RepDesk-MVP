@@ -1,29 +1,28 @@
 # Progress: Task 04 (full build)
 
-To continue in a new session: read this file, then [decisions.md](decisions.md), then the last stage
-report in `reports/`. Phase 1 is finished and the user wrote "start". Do not ask again.
+To continue in a new session: read this file, then [decisions.md](decisions.md). Phase 1 is finished and the user wrote "start". Do not ask again.
 
 Before the build, all settings were verified by running: phone and email sign-in, public sign-up off,
 Data API off, authenticator codes, and both keys.
 
 | Stage | Status |
 |---|---|
-| 2 Sign-in and roles | Done, [report](reports/04-stage-02.md) |
-| 3 Superadmin | Done, [report](reports/04-stage-03.md) |
-| 4 Gym setup | Done, [report](reports/04-stage-04.md) |
-| 5 Members | Done, [report](reports/04-stage-05.md) |
-| 6 Fees | Done, [report](reports/04-stage-06.md) |
-| 7 Import | Done, [report](reports/04-stage-07.md). Not tried on a real gym file |
-| 8 WhatsApp | Done in practice mode, [report](reports/04-stage-08.md). Real Meta code untested |
-| 9 Signup | Done in practice mode, [report](reports/04-stage-09.md) |
-| 10 Coaches | Done, [report](reports/04-stage-10.md) |
-| 11 Booking | Done, [report](reports/04-stage-11.md) |
-| 12 Dashboards | Done, [report](reports/04-stage-12.md) |
-| 13 Assistant | Done, [report](reports/04-stage-13.md) |
-| 14 Hardening | Done except what was decided for later, [report](reports/04-stage-14.md) |
+| 2 Sign-in and roles | Done |
+| 3 Superadmin | Done |
+| 4 Gym setup | Done |
+| 5 Members | Done |
+| 6 Fees | Done |
+| 7 Import | Done. Not tried on a real gym file |
+| 8 WhatsApp | Done in practice mode. Real Meta code untested |
+| 9 Signup | Done in practice mode |
+| 10 Coaches | Done |
+| 11 Booking | Done |
+| 12 Dashboards | Done |
+| 13 Assistant | Done |
+| 14 Hardening | Done except what was decided for later |
 
-**Next:** the user tests on localhost and commits. The full report is
-[04-full-build.md](reports/04-full-build.md).
+**Next:** the user tests on localhost and commits. The reports of Tasks 01 to 15
+were removed in Task 16; the written ones are still in the Git history.
 
 ## Decisions made while building
 

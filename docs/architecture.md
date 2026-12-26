@@ -22,14 +22,13 @@ frontend/components/   shared parts; ui.tsx is the design kit, shell.tsx the men
                       more.tsx the "More" menu, icons.tsx the menu icons (our own SVG)
 frontend/lib/          API client, session, formats, types
 frontend/e2e/          browser tests at phone width
-frontend/screens/      takes a picture of every screen, phone and computer (not part of the tests)
 backend/app/core/      settings, sign-in tokens, access checks, errors, limits, logs, encryption, storage
 backend/app/modules/   one folder per business area, each with its endpoints
 backend/app/worker/    the worker's jobs
 backend/scripts/       create_test_accounts (development only)
 backend/tests/         api (real requests), tenant_isolation (database rules)
 supabase/migrations/   the schema, in order
-docs/                  all documentation; task reports in reports/
+docs/                  all documentation; task reports in reports/ (from Task 16 on)
 ```
 
 ### API modules
