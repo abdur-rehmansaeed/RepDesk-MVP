@@ -48,7 +48,7 @@ function RenewForm({ member, options, onClose, onSaved }: Props & { options: Ren
 
   return (
     <Form
-      submit="Save"
+      submit={options.is_new ? "Start membership" : "Renew membership"}
       onCancel={onClose}
       onSave={async (values) => {
         const saved = await api<{ payment_id: string | null }>(`${gym}/members/${member.id}/memberships`, {
@@ -75,12 +75,14 @@ function RenewForm({ member, options, onClose, onSaved }: Props & { options: Ren
       {startsOn ? (
         <Field label="Start date" type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} />
       ) : (
-        <Notice tone="quiet">
-          {day(options.starts_on)} to {day(plan.expires_on)}{" "}
-          <button type="button" className="font-semibold text-accent-dark underline" onClick={() => setStartsOn(options.starts_on)}>
+        <p>
+          <strong className="font-semibold">
+            {day(options.starts_on)} to {day(plan.expires_on)}
+          </strong>{" "}
+          <button type="button" className="min-h-11 font-semibold underline underline-offset-4" onClick={() => setStartsOn(options.starts_on)}>
             Change start
           </button>
-        </Notice>
+        </p>
       )}
       {plan.admission_fee > 0 && (
         <Check
@@ -202,7 +204,7 @@ export function EditDialog({ member, onClose, onSaved }: Props) {
   return (
     <Dialog title="Edit details" onClose={onClose}>
       <Form
-        submit="Save"
+        submit="Save details"
         onCancel={onClose}
         onSave={async (values) => {
           const consent = values.whatsapp_consent === "on";
@@ -231,6 +233,7 @@ export function ReasonDialog({
   title,
   note,
   submit,
+  cancel,
   amount,
   onSave,
   onClose,
@@ -238,13 +241,14 @@ export function ReasonDialog({
   title: string;
   note: string;
   submit: string;
+  cancel?: string;
   amount?: { label: string; value: number; max: number };
   onSave: (values: { reason: string; amount: number }) => Promise<unknown>;
   onClose: () => void;
 }) {
   return (
     <Dialog title={title} onClose={onClose}>
-      <Form submit={submit} onCancel={onClose} onSave={(values) => onSave({ reason: values.reason, amount: Number(values.amount) })}>
+      <Form submit={submit} onCancel={onClose} cancel={cancel} onSave={(values) => onSave({ reason: values.reason, amount: Number(values.amount) })}>
         <p className="text-sm text-muted">{note}</p>
         {amount && (
           <Field label={amount.label} name="amount" type="number" min={0} max={amount.max} defaultValue={amount.value} required />

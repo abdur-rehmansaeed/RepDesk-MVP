@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { useGymPath, useMe } from "@/components/account";
-import { ActionButton, Badge, Button, Card, Check, Dialog, Empty, Field, Form, Loaded, Row, Rows, Select } from "@/components/ui";
+import { ActionButton, Badge, Button, Section, Check, Dialog, Empty, Field, Form, Loaded, Row, Rows, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { clock } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -38,7 +38,7 @@ export function Reminders() {
   const [editing, setEditing] = useState<ReminderRule | "new">();
   const rule = editing === "new" ? undefined : editing;
   return (
-    <Card title="Reminders" actions={isOwner && <Button onClick={() => setEditing("new")}>New reminder</Button>}>
+    <Section title="Reminders" actions={isOwner && <Button onClick={() => setEditing("new")}>New reminder</Button>}>
       <Loaded from={rules}>
         {(list) =>
           list.length === 0 ? (
@@ -47,6 +47,7 @@ export function Reminders() {
             <Rows>
               {list.map((item) => (
                 <Row
+                  wide
                   key={item.id}
                   title={ruleText(item)}
                   note={`${TRIGGERS[item.trigger]} · at ${clock(item.send_time)}`}
@@ -59,7 +60,7 @@ export function Reminders() {
                       </Button>
                       <ActionButton
                         look="plain"
-                        confirm="Delete this reminder?"
+                        confirm={{ title: "Delete this reminder?", text: ruleText(item), yes: "Delete reminder", no: "Keep reminder" }}
                         action={async () => {
                           await api(`${path}/${item.id}`, { method: "DELETE" });
                           rules.reload();
@@ -111,6 +112,6 @@ export function Reminders() {
           </Form>
         </Dialog>
       )}
-    </Card>
+    </Section>
   );
 }

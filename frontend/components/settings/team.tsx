@@ -3,12 +3,13 @@
 import { useState } from "react";
 
 import { useGymPath } from "@/components/account";
-import { ActionButton, Badge, Button, Card, Check, Dialog, Field, Form, Loaded, Row, Rows, Select, TempPassword } from "@/components/ui";
+import { ActionButton, Badge, Button, Section, Check, Dialog, Field, Form, Loaded, Row, Rows, Select, TempPassword } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dayTime, rupees } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { Coach, NewLogin, Person } from "@/lib/types";
 
+const ROLES = { owner: "Owner", staff: "Desk staff", coach: "Coach" };
 const TYPES = { general: "General trainer", personal: "Personal trainer", both: "General and personal trainer" };
 
 function CoachFields({ coach }: { coach?: Coach }) {
@@ -22,7 +23,7 @@ function CoachFields({ coach }: { coach?: Coach }) {
         ))}
       </Select>
       <div className="grid grid-cols-2 items-end gap-3">
-        <Field label="Monthly PT fee (Rs)" name="monthly_pt_fee" type="number" min={0} defaultValue={coach?.monthly_pt_fee ?? 0} required />
+        <Field label="Monthly training fee (Rs)" name="monthly_pt_fee" type="number" min={0} defaultValue={coach?.monthly_pt_fee ?? 0} required />
         <Field label="Session length (minutes)" name="session_minutes" type="number" min={15} max={240} step={5} defaultValue={coach?.session_minutes ?? 60} required />
       </div>
     </>
@@ -52,8 +53,8 @@ export function Team() {
   };
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
-      <Card title="Staff and logins" actions={<Button onClick={() => setOpen("new")}>Add person</Button>}>
+    <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+      <Section title="Staff and logins" actions={<Button onClick={() => setOpen("new")}>Add person</Button>}>
         <Loaded from={people}>
           {(list) => (
             <Rows>
@@ -68,14 +69,14 @@ export function Team() {
                       {person.last_sign_in_at ? `Last sign-in ${dayTime(person.last_sign_in_at)}` : "Has not signed in yet"}
                     </>
                   }
-                  end={<Badge tone={person.is_active ? "good" : "quiet"}>{person.is_active ? person.role : "Turned off"}</Badge>}
+                  end={<Badge tone={person.is_active ? "info" : "warn"}>{person.is_active ? ROLES[person.role] : "Access turned off"}</Badge>}
                 >
                   {person.role !== "owner" && (
                     <>
                       {person.is_active && (
                         <ActionButton
                           look="plain"
-                          confirm={`Give ${person.full_name} a new temporary password? Their current one stops working.`}
+                          confirm={{ title: `Reset ${person.full_name}'s password?`, text: "They get a new temporary password. Their current one stops working.", yes: "Reset password", no: "Keep current password" }}
                           action={async () =>
                             setOpen({
                               name: person.full_name,
@@ -88,7 +89,7 @@ export function Team() {
                       )}
                       <ActionButton
                         look="plain"
-                        confirm={person.is_active ? `Turn off ${person.full_name}'s access now?` : undefined}
+                        confirm={person.is_active ? { title: `Turn off ${person.full_name}'s access?`, text: "It stops now.", yes: "Turn off access", no: "Keep access" } : undefined}
                         action={async () => {
                           await api(`${gym}/staff/${person.user_id}`, { method: "PUT", body: { is_active: !person.is_active } });
                           people.reload();
@@ -108,9 +109,9 @@ export function Team() {
             </Rows>
           )}
         </Loaded>
-      </Card>
+      </Section>
 
-      <Card title="Coaches">
+      <Section title="Coaches">
         <Loaded from={coaches}>
           {(list) => (
             <Rows>
@@ -119,7 +120,7 @@ export function Team() {
                   key={coach.id}
                   title={coach.display_name}
                   note={`${TYPES[coach.coach_type]} · ${coach.session_minutes} minutes`}
-                  end={coach.is_active ? rupees(coach.monthly_pt_fee) : <Badge>Not working</Badge>}
+                  end={coach.is_active ? <span className="font-semibold">{rupees(coach.monthly_pt_fee)}</span> : <Badge>Not working</Badge>}
                 >
                   <Button look="plain" onClick={() => setOpen({ coach })}>
                     Edit
@@ -129,7 +130,7 @@ export function Team() {
             </Rows>
           )}
         </Loaded>
-      </Card>
+      </Section>
 
       {open === "new" && (
         <Dialog title="Add person" onClose={close}>
@@ -166,7 +167,7 @@ export function Team() {
       {typeof open === "object" && "person" in open && (
         <Dialog title={`Make ${open.person.full_name} a coach`} onClose={close}>
           <Form
-            submit="Save"
+            submit="Save coach"
             onCancel={close}
             onSave={async (values) => {
               await api(`${gym}/coaches`, { body: { ...coachBody(values, open.person.full_name), user_id: open.person.user_id } });
@@ -180,7 +181,7 @@ export function Team() {
       {typeof open === "object" && "coach" in open && (
         <Dialog title="Edit coach" onClose={close}>
           <Form
-            submit="Save"
+            submit="Save coach"
             onCancel={close}
             onSave={async (values) => {
               const body = { ...coachBody(values, values.display_name), is_active: values.is_active === "on" };

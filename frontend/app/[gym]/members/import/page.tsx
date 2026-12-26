@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { useGymPath } from "@/components/account";
-import { Badge, Button, Card, Check, Empty, Form, Loaded, Notice, Page, Row, Rows } from "@/components/ui";
+import { Badge, Button, Section, Check, Empty, Form, Loaded, Notice, Page, Row, Rows } from "@/components/ui";
 import { api } from "@/lib/api";
 import { day, dayTime, phone, rupees } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -14,7 +14,7 @@ function Review({ path, onDone }: { path: string; onDone: () => void }) {
   return (
     <Loaded from={review}>
       {(data) => (
-        <Card title={data.file_name}>
+        <Section title={data.file_name}>
           <p className="mb-3">
             <strong>{data.members}</strong> members, <strong>{rupees(data.total_dues)}</strong> total dues.
           </p>
@@ -46,11 +46,11 @@ function Review({ path, onDone }: { path: string; onDone: () => void }) {
                 key={index}
                 title={row.full_name}
                 note={`${phone(row.phone)}${row.plan_name ? ` · ${row.plan_name} until ${day(row.expires_on)}` : ""}`}
-                end={row.dues > 0 && `${rupees(row.dues)} due`}
+                end={row.dues > 0 && <span className="font-semibold">{rupees(row.dues)} due</span>}
               />
             ))}
           </Rows>
-        </Card>
+        </Section>
       )}
     </Loaded>
   );
@@ -62,7 +62,7 @@ export default function ImportReviewPage() {
   const [open, setOpen] = useState<string>();
   return (
     <Page title="Imported members" note="RepDesk brings your existing members in for you. Check them here.">
-      <Card>
+      <Section>
         <Loaded from={batches}>
           {(list) =>
             list.length === 0 ? (
@@ -71,6 +71,7 @@ export default function ImportReviewPage() {
               <Rows>
                 {list.map((batch) => (
                   <Row
+                    wide
                     key={batch.id}
                     title={batch.file_name}
                     note={dayTime(batch.created_at)}
@@ -93,7 +94,7 @@ export default function ImportReviewPage() {
             )
           }
         </Loaded>
-      </Card>
+      </Section>
       {open && <Review key={open} path={`${path}/${open}`} onDone={batches.reload} />}
     </Page>
   );

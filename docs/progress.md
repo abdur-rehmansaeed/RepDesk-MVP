@@ -28,7 +28,7 @@ Data API off, authenticator codes, and both keys.
 ## Decisions made while building
 
 - Changing a password always asks for the current one, also right after a temporary password.
-- Browser tests use the Edge already on the PC, at 375 px width.
+- Browser tests use Playwright's own browser, at 375 px width.
 - API tests run real requests against the development database in one transaction that is rolled back.
 
 - A gym's first invoice is for the month after it was created.

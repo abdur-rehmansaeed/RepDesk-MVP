@@ -150,7 +150,8 @@ npm test
 npm run lint
 ```
 
-Browser tests, at phone width, in the installed Microsoft Edge. The API, worker and web app must be running:
+Browser tests, at phone width, in Playwright's own browser (install it once with
+`npx playwright install chromium --only-shell`). The API, worker and web app must be running:
 
 ```powershell
 cd frontend

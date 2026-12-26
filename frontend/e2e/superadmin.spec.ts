@@ -34,8 +34,8 @@ test("superadmin creates, bills, suspends and imports a gym", async ({ page }) =
     await owner.getByRole("button", { name: "Save password" }).click();
     await owner.waitForURL("**/dashboard");
 
-    page.on("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Suspend gym" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Suspend gym" }).click();
     await expect(page.getByRole("button", { name: "Reactivate gym" })).toBeVisible();
     await owner.reload();
     await expect(owner.getByText("This gym's account is paused.")).toBeVisible();
@@ -49,7 +49,7 @@ test("superadmin creates, bills, suspends and imports a gym", async ({ page }) =
     // Bring in two members from a file; the third has no number and is left out.
     await page.getByRole("button", { name: "Overview" }).click();
     await page.getByRole("button", { name: "Open for 24 hours" }).click();
-    await expect(page.getByRole("button", { name: "Close now" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Close support access" })).toBeVisible();
     await page.getByRole("button", { name: "Import", exact: true }).click();
     const csv = "Name,Phone,Package,Expiry,Dues\nAli,03115550001,Gold,2027-01-20,500\nSara,03115550002,,,\nNo Number,,,,";
     await page.getByLabel("Excel or CSV file").setInputFiles({ name: "old.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
@@ -60,6 +60,7 @@ test("superadmin creates, bills, suspends and imports a gym", async ({ page }) =
     await page.getByRole("button", { name: "Create plan" }).click();
     await fitsPhone(page);
     await page.getByRole("button", { name: "Import 2 members" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Import 2 members" }).click();
     await expect(page.getByText("Waiting for the owner to confirm")).toBeVisible();
     await fitsPhone(page);
 
@@ -81,10 +82,10 @@ test("superadmin creates, bills, suspends and imports a gym", async ({ page }) =
     await expect(page.getByText("Meta said: This access token is not valid.")).toBeVisible();
     await page.getByLabel("Access token").fill("made-up token");
     await page.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    await expect(page.getByText("Connected", { exact: true })).toHaveCount(2); // the connection and step 2
     await page.getByLabel("Send to").fill("0300 1112223");
     await page.getByRole("button", { name: "Send test" }).click();
-    await expect(page.getByText("sent", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^(Sent|Delivered)$/)).toBeVisible();
     await fitsPhone(page);
 
     await page.goto("/admin/analytics");

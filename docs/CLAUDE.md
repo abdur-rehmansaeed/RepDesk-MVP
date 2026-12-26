@@ -60,11 +60,25 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
-## 5. Plans and Reports in the Reply
+## 5. Final report
 
 **Always write the full plan, the questions and the detailed report directly in the reply.**
 
 A file may be saved as well, but never instead. The user must not have to open a file to read them.
+
+End every task, including small fixes and tasks stopped early, with a full report written directly in your reply (also saved in docs/reports/). Never only a summary or a file path. Include:
+1. Summary: what was asked and what was done
+2. Root cause (for bugs)
+3. Files created or changed
+4. Database changes and migrations applied
+5. Tests: passed, failed, skipped and not run, with reasons
+6. How to test, step by step for each role
+7. What is not done, issues and risks
+8. What I need to do next, including restarts and commits
+9. Suggestions (not implemented)
+10. Open questions
+
+Never report something as working unless you ran it.
 
 ---
 

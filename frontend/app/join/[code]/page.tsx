@@ -30,7 +30,7 @@ function SignupForm({ code, page }: { code: string; page: SignupPage }) {
             <p className="text-sm text-muted">Now send the ready message, so {page.gym} can confirm on WhatsApp.</p>
             <a
               href={whatsAppLink(page.whatsapp, words)}
-              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               Send on WhatsApp
             </a>
@@ -59,7 +59,8 @@ function SignupForm({ code, page }: { code: string; page: SignupPage }) {
         ))}
       </Select>
       <Field label="Start date" name="starts_on" type="date" min={today()} max={addDays(today(), 30)} defaultValue={today()} required />
-      <dl className="rounded-lg bg-page p-4 text-sm">
+      <Check label={`I agree to receive WhatsApp messages from ${page.gym}`} hint="Receipts and reminders. Reply STOP at any time." name="consent" required />
+      <dl className="border-t border-line pt-4 text-sm">
         {plan.admission_fee > 0 && (
           <>
             <div className="flex justify-between">
@@ -72,12 +73,11 @@ function SignupForm({ code, page }: { code: string; page: SignupPage }) {
             </div>
           </>
         )}
-        <div className="mt-1 flex justify-between text-base font-semibold">
+        <div className="mt-2 flex items-baseline justify-between text-base font-semibold">
           <dt>Total</dt>
-          <dd data-testid="total">{rupees(plan.fee + plan.admission_fee)}</dd>
+          <dd data-testid="total" className="font-head text-[1.75rem] leading-tight">{rupees(plan.fee + plan.admission_fee)}</dd>
         </div>
       </dl>
-      <Check label={`I agree to receive WhatsApp messages from ${page.gym}`} hint="Receipts and reminders. Reply STOP at any time." name="consent" required />
     </Form>
   );
 }
@@ -86,11 +86,17 @@ export default function JoinPage() {
   const { code } = useParams<{ code: string }>();
   const page = useApi<SignupPage>(`/public/signup/${code}`);
   return (
-    <SmallPage title={page.data ? `Join ${page.data.gym}` : "Join"} note={page.data?.address}>
-      {page.data?.has_logo && (
-        // eslint-disable-next-line @next/next/no-img-element -- served by our API, not by Next.js
-        <img src={`${config.apiUrl}/public/logos/${page.data.slug}`} alt="" className="mb-4 h-16 object-contain" />
-      )}
+    <SmallPage
+      title={page.data ? `Join ${page.data.gym}` : "Join"}
+      note={page.data?.address}
+      lead={
+        page.data?.has_logo && (
+          // eslint-disable-next-line @next/next/no-img-element -- served by our API, not by Next.js
+          <img src={`${config.apiUrl}/public/logos/${page.data.slug}`} alt="" className="mb-3 h-20 object-contain" />
+        )
+      }
+      gym
+    >
       <Loaded from={page}>{(data) => <SignupForm code={code} page={data} />}</Loaded>
     </SmallPage>
   );

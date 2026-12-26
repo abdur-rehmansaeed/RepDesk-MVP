@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect } from "react";
 
-import { ButtonLink, Loaded, Notice } from "@/components/ui";
+import { ButtonLink, Loaded } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
 import { homeFor, type Me } from "@/lib/session";
 
@@ -41,7 +41,7 @@ export function Account({ allow, children }: { allow: (me: Me) => boolean; child
     return (
       <div className="mx-auto flex max-w-md flex-col items-start gap-4 p-6 pt-16">
         <h1 className="text-xl font-semibold">This page is not for your account</h1>
-        <Notice tone="quiet">You are signed in as {me.full_name}.</Notice>
+        <p className="text-muted">You are signed in as {me.full_name}.</p>
         <ButtonLink href={homeFor(me)}>Go to my page</ButtonLink>
       </div>
     );

@@ -1,16 +1,20 @@
 @import "tailwindcss";
 
-/* The one accent colour. Change these four lines to re-brand the app. */
+/* The one accent colour. Change these two lines to re-brand the app. */
 @theme {
   --color-accent: #0f766e;
   --color-accent-dark: #115e59;
-  --color-accent-soft: #e6f4f1;
-  --color-accent-line: #99d5cb;
 
   --color-ink: #17211f;
   --color-muted: #5b6b67;
   --color-line: #dfe6e4;
   --color-page: #f5f7f6;
+  --color-field: #7c8b87; /* borders of fields and quiet buttons */
+  --color-menu: #c7d2cf; /* text on the dark side menu */
+}
+
+@theme inline {
+  --font-head: var(--font-archivo), "Segoe UI", system-ui, sans-serif;
 }
 
 @layer base {
@@ -23,9 +27,20 @@
     font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   }
 
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-head);
+  }
+
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--color-ink);
     outline-offset: 2px;
+  }
+
+  .on-ink :focus-visible {
+    outline-color: white;
+    outline-offset: -2px;
   }
 
   button:not(:disabled),

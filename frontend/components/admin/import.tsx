@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { ActionButton, Badge, Button, Card, Dialog, Empty, Field, Form, Loaded, Notice, Row, Rows, Select } from "@/components/ui";
+import { ActionButton, Badge, Button, Section, Dialog, Empty, Field, Form, Loaded, Notice, Row, Rows, Select } from "@/components/ui";
 import { api, download } from "@/lib/api";
 import { dayTime, rupees } from "@/lib/format";
 import { useAction, useApi } from "@/lib/hooks";
@@ -40,20 +40,20 @@ export function Import({ gym }: { gym: GymDetail }) {
     );
   }
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
-      <Card title="Upload a file">
+    <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+      <Section title="Upload a file">
         <Form
-          submit="Upload"
+          submit="Upload file"
           onSave={async (_, form) => setOpen((await api<{ id: string }>(path, { form })).id)}
         >
           <Field label="Excel or CSV file" name="file" type="file" accept=".xlsx,.csv" hint="5 MB and 5,000 rows at most. Nothing is imported until you say so." className="py-2" required />
         </Form>
-        <div className="mt-4 border-t border-line pt-4">
+        <div className="mt-6 border-t border-line pt-4">
           <p className="mb-2 text-sm text-muted">No file yet? Type the paper register into our template.</p>
           <ActionButton action={() => download("/admin/import-template", "repdesk-members.xlsx")}>Download template</ActionButton>
         </div>
-      </Card>
-      <Card title="Imports">
+      </Section>
+      <Section title="Imports">
         <Loaded from={batches}>
           {(list) =>
             list.length === 0 ? (
@@ -76,7 +76,7 @@ export function Import({ gym }: { gym: GymDetail }) {
             )
           }
         </Loaded>
-      </Card>
+      </Section>
     </div>
   );
 }
@@ -109,7 +109,7 @@ type Step = { path: string; batch: ImportDetail; onChange: (batch: ImportDetail)
 function Match({ path, batch, onChange }: Step) {
   const { mapping } = batch;
   return (
-    <Card title="1. Match the columns">
+    <Section title="1. Match the columns">
       <Form
         submit="Check the rows"
         onSave={async ({ date_format, ...columns }) =>
@@ -137,7 +137,7 @@ function Match({ path, batch, onChange }: Step) {
           </Select>
         </div>
         <details className="text-sm">
-          <summary className="py-2 font-medium text-accent-dark">See the first rows of the file</summary>
+          <summary className="py-2 flex min-h-11 w-fit cursor-pointer items-center underline decoration-field underline-offset-4">See the first rows of the file</summary>
           <div className="overflow-x-auto">
             <table className="text-left text-sm">
               <thead>
@@ -164,7 +164,7 @@ function Match({ path, batch, onChange }: Step) {
           </div>
         </details>
       </Form>
-    </Card>
+    </Section>
   );
 }
 
@@ -183,7 +183,7 @@ function Plans({ path, batch, onChange }: Step) {
       }),
     );
   return (
-    <Card title="Plans we do not know">
+    <Section title="Plans we do not know">
       <Rows>
         {batch.unmatched_plans.map((name) => (
           <Row key={name} title={name}>
@@ -192,7 +192,7 @@ function Plans({ path, batch, onChange }: Step) {
               value=""
               disabled={busy}
               onChange={(event) => run(() => match(name, event.target.value))}
-              className="min-h-11 max-w-full rounded-lg border border-line bg-white px-3"
+              className="min-h-11 max-w-full rounded-md border border-field bg-white px-3"
             >
               <option value="">Same as…</option>
               {batch.plans.map((plan) => (
@@ -234,7 +234,7 @@ function Plans({ path, batch, onChange }: Step) {
           </Form>
         </Dialog>
       )}
-    </Card>
+    </Section>
   );
 }
 
@@ -249,17 +249,17 @@ function Preview({ path, batch, onChange }: Step) {
   return (
     <>
       {batch.unmatched_plans.length > 0 && <Plans path={path} batch={batch} onChange={onChange} />}
-      <Card title="2. Check before importing">
-        <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <Section title="2. Check before importing">
+        <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 border-y border-line py-4 sm:grid-cols-4">
           {[
             ["Ready to import", valid],
             ["Total dues", rupees(batch.total_dues)],
             ["Need fixing", batch.counts.error ?? 0],
             ["Duplicates", batch.counts.duplicate ?? 0],
           ].map(([label, value]) => (
-            <div key={label} className="rounded-lg bg-page p-3">
+            <div key={label}>
               <dt className="text-sm text-muted">{label}</dt>
-              <dd className="text-xl font-semibold tabular-nums">{value}</dd>
+              <dd className="font-head text-xl font-semibold tabular-nums">{value}</dd>
             </div>
           ))}
         </dl>
@@ -269,14 +269,14 @@ function Preview({ path, batch, onChange }: Step) {
         </p>
         <ActionButton
           look="primary"
-          confirm={`Import ${valid} members? You can undo it until someone changes or pays against them.`}
+          confirm={{ title: `Import ${valid} members?`, text: "You can undo it until someone changes or pays against them.", yes: `Import ${valid} members`, no: "Do not import" }}
           action={async () => onChange(await api<ImportDetail>(`${path}/run`, { method: "POST" }))}
         >
           Import {valid} members
         </ActionButton>
-      </Card>
+      </Section>
       {batch.problems.length > 0 && (
-        <Card title="Rows left out">
+        <Section title="Rows left out">
           {batch.problems.length === 200 && <p className="text-sm text-muted">The first 200 are shown.</p>}
           <Rows>
             {batch.problems.map((row) => (
@@ -287,7 +287,7 @@ function Preview({ path, batch, onChange }: Step) {
                 end={<Badge tone={row.status === "duplicate" ? "warn" : "bad"}>{row.status === "duplicate" ? "Duplicate" : "Error"}</Badge>}
               >
                 <Button look="plain" onClick={() => setFixing(row)}>
-                  Fix
+                  Fix row
                 </Button>
                 {row.status === "duplicate" && (
                   <ActionButton look="plain" action={save(row, { action: "keep" })}>
@@ -295,12 +295,12 @@ function Preview({ path, batch, onChange }: Step) {
                   </ActionButton>
                 )}
                 <ActionButton look="plain" action={save(row, { action: "skip" })}>
-                  Skip
+                  Skip row
                 </ActionButton>
               </Row>
             ))}
           </Rows>
-        </Card>
+        </Section>
       )}
       {fixing && (
         <Dialog title={`Fix row ${fixing.row_number}`} onClose={() => setFixing(undefined)}>
@@ -318,7 +318,7 @@ function Preview({ path, batch, onChange }: Step) {
 function Done({ path, batch, onChange }: { path: string; batch: ImportDetail; onChange: () => void }) {
   const leftOut = Object.entries(batch.counts).reduce((sum, [status, count]) => (status === "imported" ? sum : sum + count), 0);
   return (
-    <Card title="Summary">
+    <Section title="Summary">
       <Rows>
         <Row title="Status" end={STATUS[batch.status]} />
         <Row title="Members imported" end={batch.members} />
@@ -326,20 +326,21 @@ function Done({ path, batch, onChange }: { path: string; batch: ImportDetail; on
         <Row title="Rows left out" end={leftOut} />
       </Rows>
       {batch.status !== "undone" && (
-        <ActionButton
-          look="danger"
-          confirm="Undo this import? Its members are archived and their dues voided."
-          action={async () => {
-            await api(`${path}/undo`, { method: "POST" });
-            onChange();
-          }}
-        >
-          Undo import
-        </ActionButton>
+        <div className="mt-4">
+          <ActionButton
+            confirm={{ title: "Undo this import?", text: "Its members are archived and their dues voided.", yes: "Undo import", no: "Keep import" }}
+            action={async () => {
+              await api(`${path}/undo`, { method: "POST" });
+              onChange();
+            }}
+          >
+            Undo import
+          </ActionButton>
+        </div>
       )}
       {batch.problems.length > 0 && (
         <details className="mt-3 text-sm">
-          <summary className="py-2 font-medium text-accent-dark">Why rows were left out</summary>
+          <summary className="py-2 flex min-h-11 w-fit cursor-pointer items-center underline decoration-field underline-offset-4">Why rows were left out</summary>
           <Rows>
             {batch.problems.map((row) => (
               <Row key={row.id} title={`Row ${row.row_number}`} note={row.errors.join(". ")} />
@@ -347,6 +348,6 @@ function Done({ path, batch, onChange }: { path: string; batch: ImportDetail; on
           </Rows>
         </details>
       )}
-    </Card>
+    </Section>
   );
 }

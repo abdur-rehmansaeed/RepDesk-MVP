@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { useGymPath } from "@/components/account";
 import { MESSAGE_NAMES, Reminders } from "@/components/messages";
-import { ActionButton, Badge, Button, Card, Empty, Loaded, Notice, Page, Row, Rows, Tabs, type Tone } from "@/components/ui";
+import { ActionButton, Badge, Button, Section, Empty, Loaded, Notice, Page, Row, Rows, Tabs, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dayTime, phone } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -48,9 +48,12 @@ function Messages({ status }: { status: string }) {
       {(list) => (
         <>
           <Connection list={list} />
-          <Card>
-            <p className="mb-2 text-sm text-muted">
-              This month: {list.paid_this_month} charged by Meta, {list.free_this_month} free replies.
+          <Section>
+            <p className="mb-3 text-sm text-muted">
+              {list.practice
+                ? `This month in practice mode: ${list.paid_this_month} ${list.paid_this_month === 1 ? "message" : "messages"} Meta would charge for, `
+                : `This month: ${list.paid_this_month} charged by Meta, `}
+              {list.free_this_month} free {list.free_this_month === 1 ? "reply" : "replies"}.
               {list.failed > 0 && ` ${list.failed} failed.`}
             </p>
             {list.items.length === 0 ? (
@@ -92,7 +95,7 @@ function Messages({ status }: { status: string }) {
               </Rows>
             )}
             {list.total > list.page_size && (
-              <div className="mt-3 flex items-center justify-between">
+              <div className="mt-4 flex items-center justify-between">
                 <Button look="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>
                   Newer
                 </Button>
@@ -101,7 +104,7 @@ function Messages({ status }: { status: string }) {
                 </Button>
               </div>
             )}
-          </Card>
+          </Section>
         </>
       )}
     </Loaded>

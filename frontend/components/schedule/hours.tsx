@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useGymPath } from "@/components/account";
 import { WEEKDAYS } from "@/components/schedule/booking";
 import { SessionItem } from "@/components/schedule/calendar";
-import { ActionButton, Button, Card, Dialog, Empty, Field, Form, Loaded, Notice, Row, Rows } from "@/components/ui";
+import { ActionButton, Button, Section, Dialog, Empty, Field, Form, Loaded, Notice, Row, Rows } from "@/components/ui";
 import { api } from "@/lib/api";
 import { addDays, clock, dayTime, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -26,10 +26,10 @@ function Week({ path, saved }: { path: string; saved: WorkingHours[] }) {
         setDone(true);
       }}
     >
-      <ul className="divide-y divide-line">
+      <ul className="divide-y divide-line border-y border-line">
         {WEEKDAYS.map((name, index) => (
-          <li key={name} className="flex gap-3 py-2">
-            <span className="w-10 shrink-0 pt-3 text-sm font-medium">{name}</span>
+          <li key={name} className="flex flex-col gap-x-4 gap-y-1 py-2 sm:flex-row">
+            <span className="w-10 shrink-0 text-sm font-semibold sm:pt-3">{name}</span>
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               {hours.map(
                 (block, n) =>
@@ -43,7 +43,7 @@ function Week({ path, saved }: { path: string; saved: WorkingHours[] }) {
                           value={block[part].slice(0, 5)}
                           onChange={(event) => change(n, { [part]: event.target.value })}
                           required
-                          className="min-h-11 w-full min-w-0 rounded-lg border border-line px-2 text-base"
+                          className="min-h-11 w-full min-w-0 rounded-md border border-field bg-white px-2 text-base"
                         />
                       ))}
                       <Button look="plain" className="px-3!" aria-label={`Remove ${name}`} onClick={() => setHours(hours.filter((_, other) => other !== n))}>
@@ -73,12 +73,12 @@ function Week({ path, saved }: { path: string; saved: WorkingHours[] }) {
 function WeekText({ hours }: { hours: WorkingHours[] }) {
   return (
     <>
-      <ul className="divide-y divide-line text-sm">
+      <ul className="divide-y divide-line border-y border-line">
         {WEEKDAYS.map((name, index) => {
           const blocks = hours.filter((block) => block.weekday === index + 1);
           return (
             <li key={name} className="flex gap-3 py-2.5">
-              <span className="w-10 shrink-0 font-medium">{name}</span>
+              <span className="w-10 shrink-0 font-semibold">{name}</span>
               <span className={blocks.length ? "" : "text-muted"}>
                 {blocks.map((block) => `${clock(block.start_time)} to ${clock(block.end_time)}`).join(", ") || "No hours"}
               </span>
@@ -103,11 +103,13 @@ export function CoachHours({ coachId }: { coachId: string }) {
   return (
     <Loaded from={week}>
       {(data) => (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          <Card title="Working hours">
+        <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+          <Section title="Working hours">
             {data.can_edit ? <Week path={`${path}/week`} saved={data.hours} /> : <WeekText hours={data.hours} />}
-          </Card>
-          <Card title="Days off" actions={<Button onClick={() => setAdding(true)}>Add time off</Button>}>
+          </Section>
+          <Section title="Days off" actions={<Button look="secondary" onClick={() => setAdding(true)}>
+                Add time off
+              </Button>}>
             {data.time_off.length === 0 ? (
               <Empty>No days off are planned.</Empty>
             ) : (
@@ -121,13 +123,13 @@ export function CoachHours({ coachId }: { coachId: string }) {
                         week.reload();
                       }}
                     >
-                      Remove
+                      Remove day off
                     </ActionButton>
                   </Row>
                 ))}
               </Rows>
             )}
-          </Card>
+          </Section>
           {adding && (
             <Dialog title="Add time off" onClose={() => setAdding(false)}>
               <Form
@@ -156,7 +158,7 @@ export function CoachHours({ coachId }: { coachId: string }) {
           {clashes && (
             <Dialog title="Sessions on these days" onClose={() => setClashes(undefined)}>
               <p className="mb-3 text-sm text-muted">The time off is saved. These sessions are still booked: reschedule or cancel each one.</p>
-              <ul className="flex flex-col gap-2">
+              <ul className="divide-y divide-line border-y border-line">
                 {clashes.map((session) => (
                   <SessionItem
                     key={session.id}

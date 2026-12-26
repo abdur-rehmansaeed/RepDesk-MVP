@@ -18,9 +18,11 @@ Updated in every task. Last update: Task 04, 2026-12-24.
 
 ```text
 frontend/app/          pages: login, admin (superadmin), join (poster form), [gym] (everything else)
-frontend/components/   shared parts; ui.tsx is the design kit
+frontend/components/   shared parts; ui.tsx is the design kit, shell.tsx the menus,
+                      more.tsx the "More" menu, icons.tsx the menu icons (our own SVG)
 frontend/lib/          API client, session, formats, types
 frontend/e2e/          browser tests at phone width
+frontend/screens/      takes a picture of every screen, phone and computer (not part of the tests)
 backend/app/core/      settings, sign-in tokens, access checks, errors, limits, logs, encryption, storage
 backend/app/modules/   one folder per business area, each with its endpoints
 backend/app/worker/    the worker's jobs

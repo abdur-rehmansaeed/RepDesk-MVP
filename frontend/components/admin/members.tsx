@@ -50,7 +50,7 @@ export function SupportMembers({ gym }: { gym: GymDetail }) {
         placeholder="Search by name or phone"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        className="min-h-11 rounded-lg border border-line bg-white px-3 text-base"
+        className="min-h-11 rounded-md border border-field bg-white px-3 text-base"
       />
       <MemberTable key={search} path={`${path}?q=${encodeURIComponent(search.trim())}`} onOpen={setOpen} />
     </>

@@ -8,7 +8,7 @@ import { Calendar } from "@/components/schedule/calendar";
 import { CoachHours } from "@/components/schedule/hours";
 import { MemberPicker } from "@/components/schedule/member-picker";
 import { AllRequests } from "@/components/schedule/requests";
-import { ActionButton, Button, Card, Dialog, Empty, Field, Form, Loaded, Notice, Page, Row, Rows, Select, Tabs } from "@/components/ui";
+import { ActionButton, Button, Section, Dialog, Empty, Field, Form, Loaded, Notice, Page, Row, Rows, Select, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
 import { addDays, clock, day, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -84,7 +84,7 @@ function Assignments({ version, onChange }: { version: number; onChange: () => v
   const gym = useGymPath();
   const assignments = useApi<Assignment[]>(`${gym}/assignments?v=${version}`);
   return (
-    <Card>
+    <Section>
       <Loaded from={assignments}>
         {(list) =>
           list.length === 0 ? (
@@ -92,15 +92,16 @@ function Assignments({ version, onChange }: { version: number; onChange: () => v
           ) : (
             <Rows>
               {list.map((item) => (
-                <Row key={item.id} title={`${item.member_name} with ${item.coach_name}`} note={`Daily at ${clock(item.start_time)} since ${day(item.starts_on)}`}>
+                <Row key={item.id} wide title={`${item.member_name} with ${item.coach_name}`} note={`Daily at ${clock(item.start_time)} since ${day(item.starts_on)}`}>
                   <ActionButton
-                    confirm={`End this daily slot? ${item.member_name}'s coming sessions are cancelled.`}
+                    look="plain"
+                    confirm={{ title: "End this daily slot?", text: `${item.member_name}'s coming sessions are cancelled.`, yes: "End daily slot", no: "Keep daily slot" }}
                     action={async () => {
                       await api(`${gym}/assignments/${item.id}/end`, { method: "POST" });
                       onChange();
                     }}
                   >
-                    End
+                    End daily slot
                   </ActionButton>
                 </Row>
               ))}
@@ -108,16 +109,16 @@ function Assignments({ version, onChange }: { version: number; onChange: () => v
           )
         }
       </Loaded>
-    </Card>
+    </Section>
   );
 }
 
 function AllBookings({ version, onChange }: { version: number; onChange: () => void }) {
   const bookings = useApi<Series[]>(`${useGymPath()}/bookings?v=${version}`);
   return (
-    <Card>
+    <Section>
       <Loaded from={bookings}>{(list) => <Bookings list={list} showMember onChange={onChange} />}</Loaded>
-    </Card>
+    </Section>
   );
 }
 
@@ -139,10 +140,10 @@ export default function SchedulePage() {
       title="Schedule"
       actions={
         <>
+          <Button onClick={() => setOpen("book")}>Book training</Button>
           <Button look="secondary" onClick={() => setOpen("assign")}>
             Assign trainer
           </Button>
-          <Button onClick={() => setOpen("book")}>Book training</Button>
         </>
       }
     >

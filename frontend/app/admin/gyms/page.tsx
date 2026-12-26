@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { Badge, Button, Card, Dialog, Empty, Field, Form, Loaded, Page, Row, Rows, TempPassword } from "@/components/ui";
+import { Badge, Button, Section, Dialog, Empty, Field, Form, Loaded, Page, Row, Rows, TempPassword } from "@/components/ui";
 import { api } from "@/lib/api";
 import { rupees } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -44,7 +44,7 @@ export default function GymsPage() {
   const [adding, setAdding] = useState(false);
   return (
     <Page title="Gyms" actions={<Button onClick={() => setAdding(true)}>New gym</Button>}>
-      <Card>
+      <Section>
         <Loaded from={gyms}>
           {(list) =>
             list.length === 0 ? (
@@ -60,7 +60,7 @@ export default function GymsPage() {
                     end={
                       <span className="flex flex-col items-end gap-1">
                         {gym.status === "suspended" ? <Badge tone="bad">Suspended</Badge> : <Badge tone="good">Active</Badge>}
-                        {gym.overdue_invoices > 0 && <Badge tone="warn">{gym.overdue_invoices} overdue</Badge>}
+                        {gym.overdue_invoices > 0 && <Badge tone="warn">{gym.overdue_invoices} overdue {gym.overdue_invoices === 1 ? "invoice" : "invoices"}</Badge>}
                       </span>
                     }
                   />
@@ -69,7 +69,7 @@ export default function GymsPage() {
             )
           }
         </Loaded>
-      </Card>
+      </Section>
       {adding && <NewGym onClose={() => setAdding(false)} onSaved={gyms.reload} />}
     </Page>
   );

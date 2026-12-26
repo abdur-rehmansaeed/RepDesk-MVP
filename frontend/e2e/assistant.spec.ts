@@ -7,7 +7,6 @@ const GYM = "/test-browser";
 // Needs the API, the worker and the real AI model.
 test("owner adds information, and a member gets it from the assistant", async ({ page }) => {
   test.setTimeout(240_000);
-  page.on("dialog", (dialog) => dialog.accept());
   const title = `Test info ${Date.now()}`;
   const price = 200 + (Date.now() % 700);
 
@@ -22,12 +21,13 @@ test("owner adds information, and a member gets it from the assistant", async ({
   const old = page.getByRole("listitem").filter({ hasText: "Test info" });
   for (let left = await old.count(); left > 0; left--) {
     await old.first().getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete information" }).click();
     await expect(old).toHaveCount(left - 1);
   }
   await page.getByRole("button", { name: "Add text" }).click();
   await page.getByLabel("Title").fill(title);
   await page.getByLabel("Text", { exact: true }).fill(`Renting a boxing glove pair costs Rs ${price} a day.`);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save information" }).click();
   const row = page.getByRole("listitem").filter({ hasText: title });
   await expect(row.getByText("In use")).toBeVisible({ timeout: 60_000 });
   await fitsPhone(page);
@@ -44,6 +44,7 @@ test("owner adds information, and a member gets it from the assistant", async ({
   await fitsPhone(phone);
 
   await row.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete information" }).click();
   await expect(row).toHaveCount(0);
   await signOut(page);
 });

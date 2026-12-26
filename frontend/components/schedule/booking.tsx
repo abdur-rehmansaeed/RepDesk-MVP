@@ -88,11 +88,16 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
         onDone();
       }}
     >
-      <Select label="Coach" value={choice} onChange={(event) => setChoice(Number(event.target.value))}>
+      <Select
+        label="Coach"
+        value={choice}
+        onChange={(event) => setChoice(Number(event.target.value))}
+        hint={coach.approved_from && `Approved from ${day(coach.approved_from)} to ${day(coach.approved_until)}.`}
+      >
         {options.coaches.map((option, index) => (
           <option key={index} value={index}>
             {option.display_name}
-            {option.approved_from && ` · ${day(option.approved_from)} to ${day(option.approved_until)}`}
+            {option.approved_until && `, until ${day(option.approved_until)}`}
           </option>
         ))}
       </Select>
@@ -109,8 +114,8 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
                 aria-pressed={chosen}
                 disabled={!worksOn.has(value)}
                 onClick={() => setWeekdays(chosen ? days.filter((other) => other !== value) : [...days, value].sort())}
-                className={`min-h-11 rounded-lg border text-sm font-medium disabled:opacity-40 ${
-                  chosen ? "border-accent bg-accent text-white" : "border-line bg-white hover:border-accent-line"
+                className={`min-h-11 rounded-md border text-sm font-semibold disabled:opacity-40 ${
+                  chosen ? "border-ink bg-ink text-white" : "border-field bg-white hover:border-ink"
                 }`}
               >
                 {name}
@@ -138,7 +143,7 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
         <p className="text-sm text-muted">First session: {weekday(firstSession)}</p>
       )}
       {result && (
-        <div className="rounded-lg bg-page p-4 text-sm" data-testid="booking-days">
+        <div className="border-y border-line py-3 text-sm" data-testid="booking-days">
           <ul className="grid gap-1">
             {result.days.map((entry) => (
               <li key={entry.date} className="flex justify-between gap-3">
@@ -182,11 +187,12 @@ export function Bookings({ list, showMember, onChange }: { list: Series[]; showM
       <Rows>
         {list.map((series) => (
           <Row
+            wide={showMember}
             key={series.id}
             title={showMember ? `${series.member_name} with ${series.coach_name}` : series.coach_name}
             note={`${days(series)} at ${clock(series.start_time)} · ${day(series.first_session ?? series.starts_on)} to ${day(series.ends_on)}`}
           >
-            <Button look="secondary" onClick={() => setCancelling(series)}>
+            <Button look="plain" onClick={() => setCancelling(series)}>
               Cancel booking
             </Button>
           </Row>
@@ -209,7 +215,7 @@ export function Bookings({ list, showMember, onChange }: { list: Series[]; showM
         <Dialog title="Booking cancelled" onClose={() => setKept(false)}>
           <p>The training fee was not cancelled, because there is none, part of it is paid, or one of the sessions stays. The owner can change it.</p>
           <div className="mt-4">
-            <Button onClick={() => setKept(false)}>OK</Button>
+            <Button onClick={() => setKept(false)}>Done</Button>
           </div>
         </Dialog>
       )}

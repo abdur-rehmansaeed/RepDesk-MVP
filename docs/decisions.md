@@ -183,6 +183,18 @@ This overrides the scope's audit log, and the rule "never delete existing data",
 - Only stored times are shown. Discounts have a time from Task 12 on. Imported payments show only their day.
 - The training approval that migration 0029 made for an older booking shows no time of asking or approving.
 
+## Look and layout of the web app (Task 15)
+
+- Teal is only for the main action and the current page. Green, amber and red are only for status.
+- Lists lie on the page with thin lines. A box is only for something that needs action, and never inside another box.
+- One main button per section or dialog. Less used actions are in a "More" menu.
+- Archivo, for headings and amounts, is loaded with `next/font`, so the app serves the files itself. Building the app
+  needs internet for this. All other text uses the device's own font.
+- Every confirmation is our own dialog (`confirm` on `ActionButton`, or `ConfirmDialog`). Its buttons name the action.
+  The browser's own confirm box is not used.
+- The coach's schedule opens on today. In a week, a session shows time, person and status, and opens with a tap.
+- The member's Training page shows one step at a time: pay at the desk, wait for approval, book, or request.
+
 ## Permissions granted
 
 A. Apply new migrations to the development project. B. Create the `repdesk_worker` login. C. Add

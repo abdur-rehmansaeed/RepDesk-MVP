@@ -5,9 +5,11 @@ import { useDeferredValue, useState } from "react";
 
 import { useGymPath, useMe } from "@/components/account";
 import { MemberTable } from "@/components/members/table";
-import { ActionButton, Button, ButtonLink, Check, Dialog, Field, Form, Page, TempPassword } from "@/components/ui";
+import { More } from "@/components/more";
+import { Button, ButtonLink, Check, Dialog, ErrorNote, Field, Form, Page, TempPassword } from "@/components/ui";
 import { api, download } from "@/lib/api";
 import { today } from "@/lib/format";
+import { useAction } from "@/lib/hooks";
 import type { NewLogin } from "@/lib/types";
 
 function NewMember({ onClose }: { onClose: () => void }) {
@@ -78,27 +80,29 @@ export default function MembersPage() {
   const [status, setStatus] = useState(() => params.get("status") ?? "all");
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+  const { error, run } = useAction();
   const query = useDeferredValue(search.trim());
   return (
     <Page
       title="Members"
       actions={
         <>
-          {me.role === "owner" && (
-            <>
-              <ActionButton action={() => download(`${gym}/members/export`, `members-${today()}.csv`)}>Export</ActionButton>
-              <ButtonLink look="secondary" href={`/${me.gym_slug}/members/import`}>
-                Imported
-              </ButtonLink>
-            </>
-          )}
-          <ButtonLink look="secondary" href={`/${me.gym_slug}/members/signups`}>
-            Signups
-          </ButtonLink>
           <Button onClick={() => setAdding(true)}>New member</Button>
+          <ButtonLink look="secondary" href={`/${me.gym_slug}/members/signups`}>
+            Signup requests
+          </ButtonLink>
+          {me.role === "owner" && (
+            <More
+              items={[
+                { label: "Download members (CSV)", onClick: () => run(() => download(`${gym}/members/export`, `members-${today()}.csv`)) },
+                { label: "Imported members", href: `/${me.gym_slug}/members/import` },
+              ]}
+            />
+          )}
         </>
       }
     >
+      {error && <ErrorNote>{error.message}</ErrorNote>}
       <div className="grid gap-3 sm:grid-cols-[1fr_14rem]">
         <input
           type="search"
@@ -106,13 +110,13 @@ export default function MembersPage() {
           placeholder="Search by name or phone"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="min-h-11 rounded-lg border border-line bg-white px-3 text-base"
+          className="min-h-11 rounded-md border border-field bg-white px-3 text-base"
         />
         <select
           aria-label="Show"
           value={status}
           onChange={(event) => setStatus(event.target.value)}
-          className="min-h-11 rounded-lg border border-line bg-white px-3 text-base"
+          className="min-h-11 rounded-md border border-field bg-white px-3 text-base"
         >
           {FILTERS.map(([value, label]) => (
             <option key={value} value={value}>

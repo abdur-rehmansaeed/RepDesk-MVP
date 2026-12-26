@@ -20,20 +20,20 @@ export function ReceiptPage({ path }: { path: string }) {
           title={`Receipt ${data.receipt_no}`}
           actions={
             <>
+              <Button onClick={() => window.print()}>Print</Button>
               <Button look="secondary" onClick={() => router.back()}>
                 Back
               </Button>
-              <Button onClick={() => window.print()}>Print</Button>
             </>
           }
         >
           {data.voided_at && <Notice tone="bad">This payment was voided on {dayTime(data.voided_at)}: {data.void_reason}</Notice>}
-          <article className="w-full max-w-md rounded-xl border border-line bg-white p-5">
-            <p className="text-lg font-semibold">{data.gym_name}</p>
+          <article className="w-full max-w-md border-y border-line py-5 print:border-0">
+            <p className="font-head text-lg font-semibold">{data.gym_name}</p>
             <p className="text-sm text-muted">{[data.gym_address, data.gym_phone].filter(Boolean).join(" · ")}</p>
             <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
               <dt className="text-muted">Member</dt>
-              <dd className="text-right font-medium">{data.member_name}</dd>
+              <dd className="text-right font-semibold">{data.member_name}</dd>
               <dt className="text-muted">Received</dt>
               <dd className="text-right">{data.imported ? day(data.received_at) : dayTime(data.received_at)}</dd>
               {data.received_by && (
@@ -51,7 +51,7 @@ export function ReceiptPage({ path }: { path: string }) {
                 </li>
               ))}
             </ul>
-            <p className="mt-3 flex justify-between gap-4 text-lg font-semibold">
+            <p className="mt-3 flex items-baseline justify-between gap-4 font-head text-2xl font-semibold">
               <span>Cash received</span>
               <span className="tabular-nums">{rupees(data.amount)}</span>
             </p>

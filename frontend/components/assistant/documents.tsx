@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useGymPath } from "@/components/account";
-import { ActionButton, Badge, Button, Card, Dialog, Empty, Field, Form, Loaded, Row, Rows, TextArea, type Tone } from "@/components/ui";
+import { ActionButton, Badge, Button, Section, Dialog, Empty, Field, Form, Loaded, Row, Rows, TextArea, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dayTime } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -21,7 +21,7 @@ function EditDialog({ id, onClose, onDone }: { id?: string; onClose: () => void;
   const saved = useApi<GymDocument & { body: string }>(id ? `${path}/${id}` : null);
   const form = (title = "", body = "") => (
     <Form
-      submit="Save"
+      submit="Save information"
       onCancel={onClose}
       onSave={async (values) => {
         await api(id ? `${path}/${id}` : path, { method: id ? "PUT" : "POST", body: values });
@@ -56,18 +56,18 @@ export function Documents() {
     reload();
   };
   return (
-    <Card
+    <Section
       title="What the assistant knows"
       actions={
         <>
+          <Button onClick={() => setOpen({ kind: "type" })}>Add text</Button>
           <Button look="secondary" onClick={() => setOpen({ kind: "upload" })}>
             Upload a file
           </Button>
-          <Button onClick={() => setOpen({ kind: "type" })}>Add text</Button>
         </>
       }
     >
-      <p className="mb-2 text-sm text-muted">
+      <p className="mb-3 max-w-2xl text-sm text-muted">
         Add timings, rules, facilities and policies. Members can see all of it through the assistant. Plans, coaches and dues are already known.
       </p>
       <Loaded from={documents}>
@@ -80,6 +80,7 @@ export function Documents() {
                 const [tone, label] = STATUS[item.status];
                 return (
                   <Row
+                    wide
                     key={item.id}
                     title={item.title}
                     note={
@@ -90,7 +91,7 @@ export function Documents() {
                     }
                     end={<Badge tone={tone}>{label}</Badge>}
                   >
-                    <Button look="secondary" onClick={() => setOpen({ kind: "type", id: item.id })}>
+                    <Button look="plain" onClick={() => setOpen({ kind: "type", id: item.id })}>
                       Edit
                     </Button>
                     {item.status === "failed" && (
@@ -105,7 +106,7 @@ export function Documents() {
                     )}
                     <ActionButton
                       look="plain"
-                      confirm={`Delete "${item.title}"? The assistant forgets it.`}
+                      confirm={{ title: `Delete "${item.title}"?`, text: "The assistant forgets it.", yes: "Delete information", no: "Keep information" }}
                       action={async () => {
                         await api(`${path}/${item.id}`, { method: "DELETE" });
                         reload();
@@ -124,7 +125,7 @@ export function Documents() {
       {open?.kind === "upload" && (
         <Dialog title="Upload a file" onClose={() => setOpen(undefined)}>
           <Form
-            submit="Upload"
+            submit="Upload file"
             onCancel={() => setOpen(undefined)}
             onSave={async (_, data) => {
               await api(`${path}/upload`, { form: data });
@@ -135,6 +136,6 @@ export function Documents() {
           </Form>
         </Dialog>
       )}
-    </Card>
+    </Section>
   );
 }

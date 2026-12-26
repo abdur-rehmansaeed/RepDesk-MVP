@@ -29,7 +29,15 @@ async function payDues(page: Page, name: string) {
 
 /** The member's month with the coach. It lasts a month, so most runs find it already approved. */
 async function approveTraining(member: Page) {
-  await expect(member.getByRole("heading", { name: "Request a personal trainer" })).toBeVisible();
+  // The page shows the step they can take now. Asking for a trainer is then one tap away.
+  const request = member.getByRole("heading", { name: "Request a personal trainer" });
+  const another = member.getByRole("button", { name: "Request another month or trainer" });
+  await expect(request.or(another)).toBeVisible();
+  if (await another.count()) {
+    await another.click();
+    await expect(request).toBeVisible();
+    await member.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  }
   await expect(member.getByText("Loading…")).toHaveCount(0);
   if (await approvedCoach(member).count()) return;
   if ((await member.getByText(/^Waiting for/).count()) === 0) {
@@ -69,7 +77,6 @@ async function cancelBookings(page: Page) {
 
 test("coach sets hours, a member books and cancels, staff see the calendar", async ({ page }) => {
   test.setTimeout(200_000);
-  page.on("dialog", (dialog) => dialog.accept());
 
   await signIn(page, "coach@test.example.com");
   await page.waitForURL("**/coach/schedule");
@@ -228,7 +235,6 @@ test("a member can choose every day the coach works, and reads why the others ar
 
 test("training needs payment and the owner's approval before anyone can book it", async ({ page }) => {
   test.setTimeout(200_000);
-  page.on("dialog", (dialog) => dialog.accept());
   await signIn(page, "staff@test.example.com");
   await page.waitForURL("**/dashboard");
   await page.goto(`${GYM}/members`);
@@ -241,7 +247,7 @@ test("training needs payment and the owner's approval before anyone can book it"
   await page.getByRole("button", { name: "Start membership" }).click();
   await page.getByLabel("Plan").selectOption({ label: "Monthly · Rs 3,000" });
   await expect(page.getByLabel("Cash received (Rs)")).toHaveValue("4000");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Start membership" }).click();
   await expect(page.getByRole("heading", { name: /^Receipt/ })).toBeVisible();
 
   await openRequests(page);
@@ -421,7 +427,10 @@ test("coach and member agree on a new time, and a cancelled session gets its rep
   const request = coach.getByRole("listitem").filter({ hasText: note }).first();
   await expect(request).toContainText("(member)");
   await fitsPhone(coach);
+  // The button says "Please wait…" while it saves, so only the answer shows that the save has finished.
+  const saved = coach.waitForResponse((answer) => answer.url().includes("/session-requests/") && answer.request().method() === "POST");
   await request.getByRole("button", { name: "Accept" }).click();
+  expect((await saved).status()).toBe(204);
   await expect(coach.getByRole("button", { name: "Accept" })).toHaveCount(0);
 
   await page.reload();
@@ -436,13 +445,16 @@ test("coach and member agree on a new time, and a cancelled session gets its rep
   await expect(coach.getByRole("dialog")).toContainText("A replacement is owed to the member until");
   await coach.getByLabel("Note (optional)").fill("Coach is away");
   await fitsPhone(coach);
-  await coach.getByRole("button", { name: "Cancel session" }).click();
+  await coach.getByRole("dialog").getByRole("button", { name: "Cancel session" }).click();
   await expect(coach.getByText(/^Replacement owed until/).first()).toBeVisible();
 
   const desk = await newPage(page);
   await signIn(desk, "owner@test.example.com");
   await desk.waitForURL("**/dashboard");
   await desk.goto(`${GYM}/schedule`);
+  await expect(desk.getByRole("heading", { name: /^Requests and owed replacements/ })).toBeVisible();
+  const all = desk.getByRole("button", { name: /^Show all/ });
+  if (await all.count()) await all.click();
   const owed = desk.getByRole("listitem").filter({ hasText: note }).filter({ hasText: "Replacement owed until" }).first();
   await owed.getByText(/^Changes/).click();
   await expect(owed.getByText(/^Cancelled by .*\(coach\)/)).toBeVisible();

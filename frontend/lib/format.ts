@@ -64,3 +64,6 @@ export function monthAfter(value: string): string {
   const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return new Date(Date.UTC(year, month, Math.min(date, last))).toISOString().slice(0, 10);
 }
+
+/** "GREEN" or "approved" from another service, shown as "Green" and "Approved". */
+export const capital = (value: string) => value[0].toUpperCase() + value.slice(1).toLowerCase();

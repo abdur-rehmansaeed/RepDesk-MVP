@@ -39,7 +39,7 @@ export const PAGES: Record<Role, { path: string; label: string }[]> = {
   coach: [{ path: "coach/schedule", label: "My schedule" }],
   member: [
     { path: "me", label: "Membership" },
-    { path: "book", label: "Book" },
+    { path: "book", label: "Training" },
     { path: "chat", label: "Assistant" },
   ],
 };

@@ -3,12 +3,23 @@
 import { useState } from "react";
 
 import { useGymPath } from "@/components/account";
-import { Button, Card, Loaded, Row, Rows } from "@/components/ui";
+import { Button, Section, Loaded, Row, Rows } from "@/components/ui";
 import { dayTime, rupees } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { Activity as Entry } from "@/lib/types";
 
+/** Entries whose stored name does not read well. */
+const NAMES: Record<string, string> = {
+  reschedule_requested: "New time requested",
+  reschedule_accept: "New time accepted",
+  reschedule_decline: "New time declined",
+  reschedule_withdraw: "New time request withdrawn",
+  charge_added: "Fee added",
+  charge_voided: "Fee voided",
+};
+
 const words = (value: string) => {
+  if (NAMES[value]) return NAMES[value];
   const text = value.replaceAll("_", " ");
   return text[0].toUpperCase() + text.slice(1);
 };
@@ -24,8 +35,8 @@ export function Activity() {
   const last = before.at(-1);
   const activity = useApi<Entry[]>(`${gym}/activity${last ? `?before=${last}` : ""}`);
   return (
-    <Card title="Activity">
-      <p className="mb-2 text-sm text-muted">Money, access and settings changes, and anything RepDesk support did. Shows the last 24 hours. It cannot be edited.</p>
+    <Section title="Activity">
+      <p className="mb-3 max-w-2xl text-sm text-muted">Money, access and settings changes, and anything RepDesk support did. Shows the last 24 hours. It cannot be edited.</p>
       <Loaded from={activity}>
         {(entries) => (
           <>
@@ -35,7 +46,7 @@ export function Activity() {
                   key={entry.id}
                   title={words(entry.action)}
                   note={[entry.actor ?? "Automatic", detail(entry)].filter(Boolean).join(" · ")}
-                  end={dayTime(entry.created_at)}
+                  end={<span className="text-sm">{dayTime(entry.created_at)}</span>}
                 />
               ))}
             </Rows>
@@ -54,6 +65,6 @@ export function Activity() {
           </>
         )}
       </Loaded>
-    </Card>
+    </Section>
   );
 }

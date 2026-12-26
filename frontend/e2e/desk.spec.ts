@@ -27,7 +27,7 @@ test("staff adds a member, takes part payment, clears dues and freezes", async (
   await expect(page.getByLabel("Discount (Rs)")).toHaveCount(0);
   await fitsPhone(page);
   await cash.fill("1500");
-  await page.getByRole("button", { name: "Save" }).dblclick();
+  await page.getByRole("dialog").getByRole("button", { name: "Start membership" }).dblclick();
   await expect(page.getByRole("heading", { name: /^Receipt/ })).toBeVisible();
   await expect(page.getByText("Rs 2,500")).toBeVisible();
   await fitsPhone(page);
@@ -41,6 +41,7 @@ test("staff adds a member, takes part payment, clears dues and freezes", async (
 
   await page.goto(memberPage);
   await expect(page.getByTestId("balance")).toHaveText("Rs 0");
+  await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: "Freeze" }).click();
   await page.getByLabel("Last frozen day").fill(await page.getByLabel("From", { exact: true }).inputValue());
   await page.getByRole("dialog").getByRole("button", { name: "Freeze" }).click();
@@ -101,14 +102,14 @@ test("owner changes plans, team and rules, and gives a discount", async ({ page 
   const memberPage = page.url();
   await page.getByRole("button", { name: "Start membership" }).click();
   await page.getByLabel("Plan").selectOption({ label: "Monthly · Rs 3,000" });
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Start membership" }).click();
   await expect(page.getByRole("heading", { name: /^Receipt/ })).toBeVisible();
 
   await page.goto(memberPage);
   await page.getByRole("button", { name: "Renew" }).click();
   await page.getByLabel("Discount (Rs)").fill("500");
   await page.getByLabel("Reason for discount").fill("Test discount");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Renew membership" }).click();
   await expect(page.getByRole("heading", { name: /^Receipt/ })).toBeVisible();
   await expect(page.getByText(WHEN)).toBeVisible();
 
@@ -152,7 +153,6 @@ test("a visitor scans the poster and staff approve them", async ({ page }) => {
 });
 
 test("owner adds and deletes a reminder and sees messages", async ({ page }) => {
-  page.on("dialog", (dialog) => dialog.accept());
   await signIn(page, "owner@test.example.com");
   await page.waitForURL("**/dashboard");
   await page.goto(`${GYM}/messages`);
@@ -165,6 +165,10 @@ test("owner adds and deletes a reminder and sees messages", async ({ page }) => 
   await expect(rule).toBeVisible();
   await fitsPhone(page);
   await rule.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Keep reminder" }).click();
+  await expect(rule).toBeVisible();
+  await rule.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete reminder" }).click();
   await expect(rule).toHaveCount(0);
 });
 

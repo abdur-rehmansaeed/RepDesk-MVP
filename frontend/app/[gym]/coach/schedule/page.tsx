@@ -7,7 +7,7 @@ import { Booking } from "@/components/schedule/booking";
 import { Calendar } from "@/components/schedule/calendar";
 import { CoachHours } from "@/components/schedule/hours";
 import { RequestList } from "@/components/schedule/requests";
-import { Button, Card, Dialog, Empty, Loaded, Notice, Page, Row, Rows, Tabs } from "@/components/ui";
+import { Button, Section, Dialog, Empty, Loaded, Notice, Page, Row, Rows, Tabs } from "@/components/ui";
 import { phone } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { Client, Coach, TrainingRequest } from "@/lib/types";
@@ -27,11 +27,11 @@ function Clients({ canBook }: { canBook: boolean }) {
   return (
     <>
       {requests.data && requests.data.length > 0 && (
-        <Card title="Training requests">
+        <Section title="Training requests">
           <RequestList list={requests.data} onChange={requests.reload} />
-        </Card>
+        </Section>
       )}
-      <Card title="Clients">
+      <Section title="Clients">
         {done && <Notice tone="good">Booked. It is in your sessions.</Notice>}
         <Loaded from={clients}>
           {(list) =>
@@ -40,10 +40,10 @@ function Clients({ canBook }: { canBook: boolean }) {
             ) : (
               <Rows>
                 {list.map((client) => (
-                  <Row key={client.id} title={client.full_name} note={phone(client.phone)}>
+                  <Row key={client.id} wide title={client.full_name} note={phone(client.phone)}>
                     {canBook && client.can_book && (
                       <Button look="secondary" onClick={() => setBooking(client)}>
-                        Book
+                        Book sessions
                       </Button>
                     )}
                   </Row>
@@ -63,7 +63,7 @@ function Clients({ canBook }: { canBook: boolean }) {
             />
           </Dialog>
         )}
-      </Card>
+      </Section>
     </>
   );
 }
@@ -79,7 +79,7 @@ export default function CoachSchedulePage() {
           me ? (
             <>
               <Tabs items={TABS} value={tab} onChange={setTab} />
-              {tab === "sessions" && <Calendar coachId={me.id} />}
+              {tab === "sessions" && <Calendar coachId={me.id} start="day" />}
               {tab === "clients" && <Clients canBook={me.coach_type !== "general"} />}
               {tab === "hours" && <CoachHours coachId={me.id} />}
             </>

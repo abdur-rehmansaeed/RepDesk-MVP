@@ -5,11 +5,11 @@ import { useState } from "react";
 import { useGymPath, useMe } from "@/components/account";
 import { ChangeCoachDialog } from "@/components/schedule/changes";
 import { MemberPicker } from "@/components/schedule/member-picker";
-import { ActionButton, Badge, Button, Card, Dialog, Empty, Field, Form, Loaded, Row, Rows, Select, type Tone } from "@/components/ui";
+import { ActionButton, Badge, Button, Section, Dialog, Empty, Field, Form, Loaded, Row, Rows, Select, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { addDays, day, dayTime, rupees, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { BookingOptions, Coach, MemberRow, TrainingRequest } from "@/lib/types";
+import type { Coach, MemberRow, TrainingRequest } from "@/lib/types";
 
 const STATUS: Record<TrainingRequest["status"], { label: string; tone: Tone }> = {
   waiting_payment: { label: "Waiting for payment", tone: "warn" },
@@ -65,12 +65,11 @@ export function RequestList({ list, onChange }: { list: TrainingRequest[]; onCha
           const running = request.starts_on && request.ends_on! >= today();
           const canApprove = request.status === "waiting_approval" || (request.status === "rejected" && request.fee_paid);
           return (
-            <Row key={request.id} title={who} note={note(request)} end={<Badge tone={STATUS[request.status].tone}>{STATUS[request.status].label}</Badge>}>
+            <Row key={request.id} wide={role === "owner"} title={who} note={note(request)} end={<Badge tone={STATUS[request.status].tone}>{STATUS[request.status].label}</Badge>}>
               {role === "owner" && (canApprove || open || running) && (
                 <>
                   {canApprove && (
                     <ActionButton
-                      look="primary"
                       action={async () => {
                         await api(`${gym}/training-requests/${request.id}/approve`, { method: "POST" });
                         onChange();
@@ -80,12 +79,12 @@ export function RequestList({ list, onChange }: { list: TrainingRequest[]; onCha
                     </ActionButton>
                   )}
                   {open && (
-                    <Button look="danger" onClick={() => setRejecting(request)}>
+                    <Button look="plain" onClick={() => setRejecting(request)}>
                       Reject
                     </Button>
                   )}
                   {running && (
-                    <Button look="secondary" onClick={() => setMoving(request)}>
+                    <Button look="plain" onClick={() => setMoving(request)}>
                       Change coach
                     </Button>
                   )}
@@ -132,7 +131,7 @@ function refusal(requests: TrainingRequest[], coach: Coach): string | undefined 
 }
 
 /** Without a memberId, members ask for themselves. The fee is named and confirmed before it is added. */
-function RequestForm({ memberId, requests, onDone }: { memberId?: string; requests: TrainingRequest[]; onDone: () => void }) {
+export function RequestForm({ memberId, requests, onDone }: { memberId?: string; requests: TrainingRequest[]; onDone: () => void }) {
   const gym = useGymPath();
   const coaches = useApi<Coach[]>(`${gym}/coaches`);
   const [chosen, setChosen] = useState<Coach>();
@@ -196,28 +195,6 @@ function RequestForm({ memberId, requests, onDone }: { memberId?: string; reques
   );
 }
 
-/** The member's own requests. Not shown in gyms where training is part of the plan. */
-export function MyRequests() {
-  const gym = useGymPath();
-  const options = useApi<BookingOptions>(`${gym}/booking/options`);
-  const requests = useApi<TrainingRequest[]>(`${gym}/training-requests`);
-  if (!options.data?.separate_fee) return null;
-  return (
-    <Card title="Request a personal trainer">
-      <Loaded from={requests}>
-        {(list) => (
-          <>
-            {list.length > 0 && <RequestList list={list} onChange={requests.reload} />}
-            <div className="mt-3">
-              <RequestForm requests={list} onDone={requests.reload} />
-            </div>
-          </>
-        )}
-      </Loaded>
-    </Card>
-  );
-}
-
 /** Every request in the gym, for the owner and staff. */
 export function AllRequests() {
   const requests = useApi<TrainingRequest[]>(`${useGymPath()}/training-requests`);
@@ -228,7 +205,7 @@ export function AllRequests() {
     setMember(undefined);
   };
   return (
-    <Card
+    <Section
       title="Training requests"
       actions={
         <Button look="secondary" onClick={() => setAdding(true)}>
@@ -253,6 +230,6 @@ export function AllRequests() {
           )}
         </Dialog>
       )}
-    </Card>
+    </Section>
   );
 }

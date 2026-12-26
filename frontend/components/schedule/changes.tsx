@@ -25,7 +25,7 @@ export function RescheduleDialog({ session, onClose, onDone }: { session: Sessio
   const isDesk = role === "owner" || role === "staff";
   const coming = session.status === "booked";
   return (
-    <Dialog title={`Reschedule ${role === "member" ? session.coach_name : session.member_name}`} onClose={onClose}>
+    <Dialog title={role === "member" ? `Reschedule your session with ${session.coach_name}` : `Reschedule ${session.member_name}'s session`} onClose={onClose}>
       <Form
         submit={isDesk ? "Reschedule session" : "Ask for this time"}
         onSave={async (values) => {
@@ -87,6 +87,8 @@ export function CancelDialog<T>({ path, title, one, onClose, onDone }: { path: s
           ) : (
             <Form
               submit={one ? "Cancel session" : "Cancel all remaining"}
+              cancel={one ? "Keep session" : "Keep booking"}
+              onCancel={onClose}
               onSave={async (values) => onDone(await api<T>(`${path}/cancel`, { body: { note: values.note || null, owed: found.owed } }))}
             >
               {!one && (
@@ -211,7 +213,7 @@ export function Changes({ session, onChange }: { session: Session; onChange: () 
   return (
     <>
       {open && (
-        <div className="mt-2 rounded-lg bg-sky-50 p-2 ring-1 ring-sky-200 ring-inset">
+        <div className="border-l-4 border-amber-400 pl-3">
           <p>
             <span className="font-semibold">New time asked:</span> {dayTime(open.new_starts_at)}
           </p>
@@ -220,19 +222,19 @@ export function Changes({ session, onChange }: { session: Session; onChange: () 
           </p>
           <Note text={open.note} />
           {(open.can_answer || open.can_withdraw) && (
-            <div className="mt-1 flex flex-wrap gap-1">
+            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
               {open.can_answer && (
                 <>
-                  <ActionButton look="primary" className="px-3!" action={answer(open, "accept")}>
+                  <ActionButton action={answer(open, "accept")}>
                     Accept
                   </ActionButton>
-                  <ActionButton className="px-3!" action={answer(open, "decline")}>
+                  <ActionButton look="plain" action={answer(open, "decline")}>
                     Decline
                   </ActionButton>
                 </>
               )}
               {open.can_withdraw && (
-                <ActionButton className="px-3!" action={answer(open, "withdraw")}>
+                <ActionButton look="plain" action={answer(open, "withdraw")}>
                   Withdraw
                 </ActionButton>
               )}
@@ -241,8 +243,8 @@ export function Changes({ session, onChange }: { session: Session; onChange: () 
         </div>
       )}
       {past.length > 0 && (
-        <details className="mt-1">
-          <summary className="min-h-8 cursor-pointer py-1 text-accent-dark">Changes ({past.length})</summary>
+        <details>
+          <summary className="flex min-h-11 w-fit cursor-pointer items-center underline decoration-field underline-offset-4">Changes ({past.length})</summary>
           <ul className="flex flex-col gap-1.5 text-muted">
             {past.map((change) => (
               <li key={change.id} className="break-words">
@@ -270,7 +272,7 @@ export function ReplacementButton({ session, onClick }: { session: Session; onCl
   const asked = (role === "coach" || role === "member") && session.changes.some((change) => change.status === "waiting");
   if (!session.reschedule_until || asked) return null;
   return (
-    <Button look="secondary" className="mt-1 px-2!" onClick={onClick}>
+    <Button look="secondary" onClick={onClick}>
       {session.status === "cancelled" ? "Choose a new time" : "Reschedule"}
     </Button>
   );

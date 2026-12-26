@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { useGymPath, useMe } from "@/components/account";
 import { StatusBadge } from "@/components/members/status";
-import { Badge, Button, ButtonLink, Card, Dialog, Empty, Field, Form, Loaded, Notice, Page, Row, Rows, Select, TempPassword } from "@/components/ui";
+import { Badge, Button, ButtonLink, Section, Dialog, Empty, Field, Form, Loaded, Notice, Page, Row, Rows, Select, TempPassword } from "@/components/ui";
 import { api } from "@/lib/api";
 import { day, dayTime, phone, rupees, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -41,7 +41,7 @@ function Approve({ request, onClose, onDone }: { request: SignupRequest; onClose
   return (
     <Dialog title={`Approve ${request.full_name}`} onClose={onClose}>
       <Form
-        submit="Approve"
+        submit="Approve signup"
         onCancel={onClose}
         onSave={async (values) => {
           const body = {
@@ -96,7 +96,7 @@ function Reject({ request, onClose, onDone }: { request: SignupRequest; onClose:
   return (
     <Dialog title={`Reject ${request.full_name}`} onClose={onClose}>
       <Form
-        submit="Reject"
+        submit="Reject signup"
         onCancel={onClose}
         onSave={async (values) => {
           await api(`${gym}/signups/${request.id}/reject`, { body: { reason: values.reason || null } });
@@ -130,7 +130,7 @@ export default function SignupsPage() {
         </ButtonLink>
       }
     >
-      <Card>
+      <Section>
         <Loaded from={signups}>
           {(list) =>
             list.length === 0 ? (
@@ -140,6 +140,7 @@ export default function SignupsPage() {
                 {list.map((request) => (
                   <Row
                     key={request.id}
+                    wide
                     title={request.full_name}
                     note={
                       <>
@@ -152,11 +153,13 @@ export default function SignupsPage() {
                         ))}
                       </>
                     }
-                    end={rupees(request.quoted_fee)}
+                    end={<span className="font-semibold">{rupees(request.quoted_fee)}</span>}
                   >
-                    <Button onClick={() => setOpen({ request, action: "approve" })}>Approve</Button>
-                    <Button look="secondary" onClick={() => setOpen({ request, action: "reject" })}>
-                      Reject
+                    <Button look="secondary" onClick={() => setOpen({ request, action: "approve" })}>
+                      Approve signup
+                    </Button>
+                    <Button look="plain" onClick={() => setOpen({ request, action: "reject" })}>
+                      Reject signup
                     </Button>
                   </Row>
                 ))}
@@ -164,7 +167,7 @@ export default function SignupsPage() {
             )
           }
         </Loaded>
-      </Card>
+      </Section>
       {open?.action === "approve" && <Approve request={open.request} {...props} />}
       {open?.action === "reject" && <Reject request={open.request} {...props} />}
     </Page>
