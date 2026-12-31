@@ -15,11 +15,23 @@ export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const minutesOf = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 const clockOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
+/** Hours that touch, such as 9 to 12 and 12 to 3, count as one. */
+function joined(hours: WorkingHours[]): WorkingHours[] {
+  const blocks: WorkingHours[] = [];
+  for (const block of [...hours].sort((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time))) {
+    const last = blocks.at(-1);
+    if (last?.weekday === block.weekday && last.end_time === block.start_time) last.end_time = block.end_time;
+    else blocks.push({ ...block });
+  }
+  return blocks;
+}
+
 /** Start times, every 30 minutes, when the coach works on all the chosen weekdays. */
 export function startTimes(hours: WorkingHours[], weekdays: number[], length: number): string[] {
+  const blocks = joined(hours);
   const fits = (start: number) =>
     weekdays.every((day) =>
-      hours.some((block) => block.weekday === day && minutesOf(block.start_time) <= start && start + length <= minutesOf(block.end_time)),
+      blocks.some((block) => block.weekday === day && minutesOf(block.start_time) <= start && start + length <= minutesOf(block.end_time)),
     );
   return Array.from({ length: 48 }, (_, n) => n * 30)
     .filter((start) => weekdays.length > 0 && fits(start))
@@ -115,7 +127,7 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
                 disabled={!worksOn.has(value)}
                 onClick={() => setWeekdays(chosen ? days.filter((other) => other !== value) : [...days, value].sort())}
                 className={`min-h-11 rounded-md border text-sm font-semibold disabled:opacity-40 ${
-                  chosen ? "border-ink bg-ink text-white" : "border-field bg-white hover:border-ink"
+                  chosen ? "border-ink bg-ink text-page" : "border-field bg-surface hover:border-ink"
                 }`}
               >
                 {name}
@@ -148,7 +160,7 @@ function BookingForm({ memberId, options, onDone }: { memberId?: string; options
             {result.days.map((entry) => (
               <li key={entry.date} className="flex justify-between gap-3">
                 <span>{weekday(entry.date)}</span>
-                <span className={`text-right ${entry.problem ? "text-red-700" : "text-emerald-700"}`}>{entry.problem ?? "Free"}</span>
+                <span className={`text-right ${entry.problem ? "text-bad" : "text-good"}`}>{entry.problem ?? "Free"}</span>
               </li>
             ))}
           </ul>

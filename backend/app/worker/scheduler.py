@@ -10,22 +10,6 @@ from app.worker.documents import process_documents
 logger = logging.getLogger(__name__)
 
 
-def create_invoices() -> int:
-    """This month's fee for each active gym, starting the month after the gym was created."""
-    with db.begin() as conn:
-        return conn.execute(
-            text(
-                "insert into saas_invoices (gym_id, period_month, amount, due_on)"
-                " select g.id, m.first_day, a.monthly_fee, m.first_day + a.due_day - 1"
-                " from gyms g join gym_accounts a on a.gym_id = g.id,"
-                " lateral (select date_trunc('month', app.today())::date as first_day) m"
-                " where g.status = 'active' and a.monthly_fee > 0"
-                " and app.local_day(g.created_at) < m.first_day"
-                " on conflict (gym_id, period_month) do nothing"
-            )
-        ).rowcount
-
-
 def expire_signups() -> int:
     with db.begin() as conn:
         return conn.execute(
@@ -44,12 +28,12 @@ def update_calendar() -> int:
 
 OFTEN = [sender.send_waiting, sender.practise_delivery, process_documents]
 EVERY_MINUTE = [
-    create_invoices,
     update_calendar,
     expire_signups,
     reminders.cancel_stale,
     reminders.queue_reminders,
 ]
+EVERY_QUARTER = [sender.check_templates]  # of an hour
 
 
 def run(jobs: list) -> None:

@@ -28,7 +28,10 @@ function Conversation({ chat, examples }: { chat: Chat; examples: string[] }) {
       setMessages((now) => [...now, asked]);
       setText("");
       try {
-        const answer = await api<{ thread_id: string; text: string }>(`${gym}/chat`, { body: { thread_id: threadId, text: question } });
+        const answer = await api<{ thread_id: string; text: string }>(`${gym}/chat`, {
+          body: { thread_id: threadId, text: question },
+          seconds: 60, // the server itself gives up after 45
+        });
         setThreadId(answer.thread_id);
         setMessages((now) => [...now, { role: "assistant", content: answer.text }]);
       } catch (failure) {
@@ -41,7 +44,7 @@ function Conversation({ chat, examples }: { chat: Chat; examples: string[] }) {
 
   return (
     <Section>
-      <div className="flex h-[55dvh] flex-col gap-3 overflow-y-auto border-y border-line py-4" aria-live="polite">
+      <div className="flex h-[55dvh] flex-col gap-3 overflow-y-auto border-b border-line pb-4" aria-live="polite">
         {messages.length === 0 && (
           <div className="flex flex-col items-start gap-3">
             <p className="text-sm text-muted">Ask in English or Roman Urdu. For example:</p>
@@ -57,7 +60,7 @@ function Conversation({ chat, examples }: { chat: Chat; examples: string[] }) {
             key={index}
             data-testid={message.role}
             className={`max-w-[85%] rounded-lg px-4 py-2.5 break-words whitespace-pre-line ${
-              message.role === "user" ? "self-end bg-ink text-white" : "self-start bg-white ring-1 ring-line ring-inset"
+              message.role === "user" ? "self-end bg-ink text-page" : "self-start bg-page ring-1 ring-line ring-inset"
             }`}
           >
             {message.content}
@@ -80,7 +83,7 @@ function Conversation({ chat, examples }: { chat: Chat; examples: string[] }) {
           value={text}
           maxLength={1000}
           onChange={(event) => setText(event.target.value)}
-          className="min-h-11 w-full min-w-0 rounded-md border border-field bg-white px-3 text-base"
+          className="min-h-11 w-full min-w-0 rounded-md border border-field bg-surface px-3 text-base"
         />
         <Button type="submit" disabled={busy || !text.trim()}>
           Ask
@@ -92,10 +95,12 @@ function Conversation({ chat, examples }: { chat: Chat; examples: string[] }) {
           <Button
             look="plain"
             disabled={busy}
-            onClick={() => {
-              setThreadId(null);
-              setMessages([]);
-            }}
+            onClick={() =>
+              run(async () => {
+                setThreadId((await api<{ thread_id: string }>(`${gym}/chat/new`, { method: "POST" })).thread_id);
+                setMessages([]);
+              })
+            }
           >
             New chat
           </Button>

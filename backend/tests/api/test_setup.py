@@ -109,3 +109,20 @@ def test_owner_resets_staff_and_can_also_be_a_coach(api):
     assert coach not in [c["id"] for c in api.get("member", f"{G}/coaches")]
     member = str(seed_id(f"{GYM_A}:member_user"))
     api.post("owner", f"{G}/coaches", COACH | {"user_id": member}, 404)
+
+
+def test_turning_access_off_can_also_stop_the_bookings(api):
+    def add(email):
+        new = {"full_name": "Coach Leaving", "email": email, "role": "coach", "coach": COACH}
+        return api.post("owner", f"{G}/staff", new, 201)["id"]
+
+    def coaching(user):
+        row = next(p for p in api.get("owner", f"{G}/staff") if p["user_id"] == user)
+        return row["is_active"], row["is_coaching"]
+
+    stays, leaves = add("stays@example.com"), add("leaves@example.com")
+    assert coaching(stays) == (True, True)
+    api.put("owner", f"{G}/staff/{stays}", {"is_active": False}, 204)
+    assert coaching(stays) == (False, True)  # as before: they can still be booked
+    api.put("owner", f"{G}/staff/{leaves}", {"is_active": False, "stop_coaching": True}, 204)
+    assert coaching(leaves) == (False, False)

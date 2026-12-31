@@ -91,7 +91,8 @@ def test_double_tap_records_one_payment(api):
 
 def test_payment_clears_the_oldest_dues_first(api):
     member = api.member()
-    extra = {"kind": "personal_training", "amount": 500, "due_on": str(today() - 9 * DAY)}
+    extra = {"key": str(uuid4()), "kind": "personal_training", "amount": 500}
+    extra |= {"due_on": str(today() - 9 * DAY)}
     join(api, member)
     api.post("staff", f"{G}/members/{member}/charges", extra, 201)
     pay(api, member, 700)
@@ -254,3 +255,19 @@ def test_money_actions_refuse_another_gyms_records(api):
     api.post("owner", f"{G}/charges/{charge}/discount", reason | {"amount": 1}, 404)
     api.post("owner", f"{G}/memberships/{membership}/cancel", reason, 404)
     api.post("staff", f"{G}/memberships/{membership}/freeze", days, 404)
+
+
+def test_the_same_fee_sent_twice_is_added_once(api):
+    member, other = api.member(), api.member()
+    fee = {"key": str(uuid4()), "kind": "admission", "amount": 500}
+    path = f"{G}/members/{member}/charges"
+    first = api.post("staff", path, fee, 201)
+    assert api.post("staff", path, fee, 201) == first == {"id": fee["key"]}
+    assert api.get("staff", f"{G}/members/{member}")["balance"] == 500
+    api.post("staff", path, fee | {"key": str(uuid4())}, 201)  # a second fee on purpose
+    assert api.get("staff", f"{G}/members/{member}")["balance"] == 1000
+    # The key of someone else's fee does not pass as a success.
+    answer = api.client.post(
+        f"{G}/members/{other}/charges", json=fee, headers={"Authorization": "Bearer staff"}
+    )
+    assert answer.status_code >= 400

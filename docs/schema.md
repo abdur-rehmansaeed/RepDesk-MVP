@@ -21,6 +21,7 @@ Applied migrations are never edited. A change goes in a new file.
 | Import | `import_batches` `import_rows` |
 | WhatsApp | `meta_apps` `whatsapp_accounts` `message_templates` `reminder_rules` `outbox` `inbound_messages` `message_events` |
 | Signup | `signup_links` `signup_requests` |
+| Check-in | `check_ins` |
 | Schedule | `coach_availability` `coach_time_off` `trainer_assignments` `training_requests` `booking_series` `sessions` `session_changes` |
 | Assistant | `documents` `chunks` `chat_threads` `chat_messages` |
 | Audit | `audit_log` |
@@ -79,10 +80,12 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 - A missed session can be rescheduled once in total. That adds a session whose `rescheduled_from` points to it.
 - When the coach or gym cancels, `sessions.replacement` becomes `owed` until `replacement_until`, or `lost` if no
   free time is left. When the member cancels it is `none`. Freezes and ended daily slots owe nothing.
-- Only the owner can move a member to another coach. The approval, bookings, daily slots, coming sessions and owed
+- The owner can move a member to another coach. Staff can too, if the old coach is not working. The approval, bookings, daily slots, coming sessions and owed
   replacements move together, without a fee.
 - The new day is within the approved month, or within the booking's dates if it has no approval, or within 30
-  days for a daily slot. It is never past the membership plus grace, or on a frozen day.
+  days for a daily slot. It is never past the membership plus grace, in a gap between memberships, or on a frozen day,
+  also when the freeze is only planned. `app.day_problem` decides this. A cancelled membership's freezes do not count.
+- Working hours that touch count as one block.
 - Where training has a separate fee, a new booking or session needs an approved request for the same member and
   coach that covers its dates and is fully paid. The fee mode is read from `gym_settings`, not from the caller.
 - Only the owner can approve or reject. Approval needs full payment after any discount. The month starts that
@@ -91,14 +94,25 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 - There is one open request per member and coach. After a paid request is rejected, no new one can be made for
   that coach, but the owner can still approve the old one.
 - Rejecting removes the fee only if nothing was paid.
+- The member can withdraw an open request while nothing is paid. Its fee is voided and its status becomes `withdrawn`.
 - A session booked under an approval can move only inside that month. A cancelled session
   cannot be booked again. Only the system adds daily slots.
+
+**Check-ins**
+- A check-in can get an exercise type or be undone on its own day only, in Pakistan time. An undone one never changes again.
+- It cannot be deleted. Who checked in and who undid it are set by the database.
+- `despite` holds the member's status when someone pressed "Check in anyway". It is empty if the membership was running.
 
 **Import**
 - `app.undo_import(gym, batch)` voids the imported payments and charges, cancels the memberships and
   archives the members. It is refused if any were edited, or if those members have newer payments,
   charges or memberships.
 - An import must insert its records without updating them afterwards, or undo sees them as edited.
+
+**Messages**
+- `app.can_send_again` decides whether a failed message can go again: made today in Pakistan, not a test, and the person
+  has not stopped messages.
+- A join request with the same name and number as a waiting one replaces it (`app.submit_signup`).
 
 **Audit log**
 - Entries cannot be changed. The person and time are set by the database.
@@ -110,7 +124,7 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 | Migration | What it adds |
 |---|---|
 | 0012 sign_in | Finding a person from their login, temporary passwords, who may reset whom, attempt limits |
-| 0013 billing | `gym_accounts` (fee, due day, AI limit) and invoices by the worker |
+| 0013 billing | `gym_accounts` (fee, due day, AI limit) and invoices by the worker (ended by 0034) |
 | 0014 calendar, 0015 gym_setup | Pakistan-time dates; owner setup |
 | 0016 members_fees | The two views, freezes that end early, removing a member's personal details |
 | 0017 whatsapp | Sending, delivery status, incoming messages, opt-out |
@@ -126,6 +140,11 @@ Two views, used by every list and total: `open_charges` (what is owed on each ch
 | 0029 fee_and_hours | One fee per approved month, weekly hours only through the own coach profile, one old booking approved |
 | 0030 audit_cleanup, 0031 audit_schedule | Audit log entries are deleted after 24 hours, by an hourly job in the database |
 | 0032 timestamps | `charges.discounted_at`, set by the database; when training requests and requests for a new time were answered |
+| 0033 contact_phone | `users.contact_phone`: a number to call an owner, staff member or coach on. Not a login, not unique |
+| 0034 invoices_by_hand | The worker can no longer create invoices. Existing ones stay |
+| 0035 freezes_and_coaching | One rule for the days a member can train, touching hours, `withdrawn` requests, owner and staff who coach, moving members away from a coach who left |
+| 0036 messages_and_members | Newer join requests, `app.can_send_again`, tests left out of failed counts, the worker saves Meta's answer about templates, `app.change_owner_email`, undo names the members in the way |
+| 0037 check_ins | The table `check_ins` with its rules |
 
 `password_setup_links` is no longer used: there are no links.
 
@@ -167,10 +186,11 @@ R = read, A = add, E = edit, D = delete, – = none. **S** = superadmin, only wh
 | signup_requests | – | R E | R E | – | – |
 | coach_availability | – | R; A E D own profile | R; A E D own profile | R; A E D own | R |
 | coach_time_off | – | R A E D | R A E D | R; A E D own | R |
+| check_ins | – | R A, exercise type, undo | R A, exercise type, undo | – | – |
 | trainer_assignments | – | R A E | R A E | R own | R own |
-| training_requests | – | Functions only: see all, request, approve, reject | Functions only: see all, request | Functions only: see own, no amounts | Functions only: see own, request |
+| training_requests | – | Functions only: see all, request, approve, reject | Functions only: see all, request | Functions only: see own, no amounts | Functions only: see own, request, withdraw |
 | booking_series | – | R A E | R A E | R A E own clients | R A own, cancel |
-| sessions | – | R A; functions: reschedule, cancel, change coach | R A; functions: reschedule, cancel | R A own clients; functions: ask, answer, cancel | R A own; functions: ask, answer, cancel |
+| sessions | – | R A; functions: reschedule, cancel, change coach | R A; functions: reschedule, cancel, change coach if the coach is not working | R A own clients; functions: ask, answer, cancel | R A own; functions: ask, answer, cancel |
 | session_changes | – | Functions only: see all | Functions only: see all | Functions only: see own | Functions only: see own |
 | documents, chunks | – | R A E D | – | – | R |
 | chat_threads, chat_messages | – | R A own | – | – | R A own |
@@ -185,8 +205,8 @@ R = read, A = add, E = edit, D = delete, – = none. **S** = superadmin, only wh
 - **Revenue:** staff can read payments, so the API must keep revenue totals from them.
 - **Browser roles:** `anon` and `authenticated` have no access to any table.
 
-- **Worker:** connects as `repdesk_worker`. It reads all gyms, but can only change messages, documents' search
-  data, sessions, invoices and signup status.
+- **Worker:** connects as `repdesk_worker`. It reads all gyms, but can only change messages, the status of
+  message templates, documents' search data, sessions and signup status.
 
 ## Demo data
 

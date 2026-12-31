@@ -53,6 +53,19 @@ def test_sign_in_returns_role_and_gym(api, person, role, slug):
     assert me["needs_mfa"] == (person == "superadmin")
 
 
+def test_superadmin_signs_in_and_changes_password_without_a_code_when_the_step_is_off(
+    api, monkeypatch
+):
+    give_password(api, "superadmin")
+    body = {"current_password": "Correct-1", "new_password": "Another-2"}
+    refused = api.post("superadmin!", "/auth/change-password", body, 403)
+    assert refused["code"] == "needs_mfa"
+
+    monkeypatch.setattr(settings, "superadmin_mfa", False)
+    assert not sign_in(api, PEOPLE["superadmin"], "Correct-1")["me"]["needs_mfa"]
+    api.post("superadmin!", "/auth/change-password", body, 204)
+
+
 def test_wrong_password_is_limited_per_account(api):
     give_password(api, "owner")
     give_password(api, "staff")
@@ -167,3 +180,88 @@ def test_real_sign_in_and_token():
         auth.read_token(SimpleNamespace(credentials=forged))
     assert auth.sign_in(TEST_LOGINS["owner"], "not-the-password") is None
     get_engine()
+
+
+MINE = {"full_name": "New Name", "contact_phone": "0300 7654321"}
+
+
+@pytest.mark.parametrize("person", ["owner", "staff", "coach"])
+def test_people_change_their_own_name_and_contact_number(api, person):
+    before = api.get(person, "/auth/me")
+    api.put(person, "/auth/me", MINE | {"phone": "0300 1111111", "email": "new@example.com"}, 204)
+    after = api.get(person, "/auth/me")
+    assert after == before | {"full_name": "New Name", "contact_phone": "+923007654321"}
+    listed = {p["user_id"]: p for p in api.get("owner", "/gyms/iron-house/staff")}
+    assert listed[after["user_id"]]["contact_phone"] == "+923007654321"
+
+    api.put(person, "/auth/me", MINE | {"full_name": "  "}, 422)
+    wrong = api.put(person, "/auth/me", MINE | {"contact_phone": "123"}, 422)
+    assert wrong["message"] == "Enter a Pakistani mobile number, such as 0300 1234567."
+    assert api.get(person, "/auth/me") == after
+    api.put(person, "/auth/me", MINE | {"contact_phone": None}, 204)
+    assert api.get(person, "/auth/me")["contact_phone"] is None
+
+
+def test_only_the_owner_and_desk_staff_get_a_coachs_contact_number(api):
+    api.put("coach", "/auth/me", MINE, 204)
+    mine = api.get("coach", "/auth/me")["user_id"]
+
+    def numbers(person, slug="iron-house"):
+        return {c["user_id"]: c["contact_phone"] for c in api.get(person, f"/gyms/{slug}/coaches")}
+
+    assert numbers("owner")[mine] == numbers("staff")[mine] == "+923007654321"
+    assert numbers("member")[mine] is None
+    assert numbers("coach") == {mine: None}
+    assert mine not in numbers("owner_b", "lahore-fitness")
+    api.get("owner_b", "/gyms/iron-house/coaches", 403)
+
+
+def test_desk_staff_do_not_get_the_numbers_of_other_staff(api):
+    api.put("staff", "/auth/me", MINE, 204)
+    api.put("owner", "/auth/me", MINE, 204)
+    listed = api.get("staff", "/gyms/iron-house/coaches")
+    assert "+923007654321" not in [coach["contact_phone"] for coach in listed]
+    api.get("staff", "/gyms/iron-house/staff", 403)
+
+
+def test_a_contact_number_is_not_a_login(api):
+    """It may even be a member's login: the member still signs in, the staff member does not."""
+    number = PEOPLE["member_b"]
+    give_password(api, "member_b")
+    give_password(api, "staff", "Another-2")
+    api.put("staff", "/auth/me", MINE | {"contact_phone": number}, 204)
+    api.put("owner", "/auth/me", MINE | {"contact_phone": number}, 204)  # two people may share one
+    assert sign_in(api, number, "Correct-1")["me"]["role"] == "member"
+    sign_in(api, number, "Another-2", 401)
+    sign_in(api, "0300 7654321", "Another-2", 401)
+
+
+def test_members_see_the_gyms_name_for_them_and_cannot_change_it(api):
+    before = api.get("member_b", "/auth/me")
+    refused = api.put("member_b", "/auth/me", MINE, 403)
+    assert refused["message"] == "Ask the gym desk to change your name or phone number."
+    assert api.get("member_b", "/auth/me") == before
+    api.as_user("owner", GYM_B)
+    api.sql(
+        "update members set full_name = 'Corrected Name' where gym_id = :gym and user_id = :user",
+        gym=seed_id(f"{GYM_B}:gym"),
+        user=before["user_id"],
+    )
+    assert api.get("member_b", "/auth/me") == before | {"full_name": "Corrected Name"}
+
+
+def test_changed_details_touch_nobody_else(api):
+    others = {p: api.get(p, "/auth/me") for p in ("staff", "owner_b", "member_b")}
+    staff_b = api.get("owner_b", "/gyms/lahore-fitness/staff")
+    api.put("owner", "/auth/me", MINE, 204)
+    assert others == {p: api.get(p, "/auth/me") for p in others}
+    assert api.get("owner_b", "/gyms/lahore-fitness/staff") == staff_b
+    api.get("owner_b", "/gyms/iron-house/staff", 403)
+
+
+def test_changing_details_needs_a_finished_sign_in(api):
+    api.put(None, "/auth/me", MINE, 401)
+    assert api.put("superadmin!", "/auth/me", MINE, 403)["code"] == "needs_mfa"
+    api.as_user("owner")
+    api.value("select app.issue_temp_password(:id)", id=seed_id(f"{GYM_A}:staff"))
+    assert api.put("staff", "/auth/me", MINE, 403)["code"] == "must_change_password"

@@ -2,15 +2,20 @@
 
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 class Settings(BaseSettings):
-    # Unknown variables in .env are ignored.
-    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
+    # Unknown variables in .env are ignored. Errors never show the values, which hold secrets.
+    model_config = SettingsConfigDict(
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
 
     app_name: str
     app_version: str
@@ -35,7 +40,17 @@ class Settings(BaseSettings):
     ai_chat_model: str = ""
     ai_embedding_model: str = ""
 
+    superadmin_mfa: bool = True  # the superadmin's authenticator code
     test_account_password: SecretStr = SecretStr("")  # development only
+
+    @model_validator(mode="after")
+    def keep_mfa_outside_development(self):
+        if not self.superadmin_mfa and self.app_env != "development":
+            raise ValueError(
+                "SUPERADMIN_MFA=false is allowed only when APP_ENV is development."
+                " Set it to true or remove it."
+            )
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:

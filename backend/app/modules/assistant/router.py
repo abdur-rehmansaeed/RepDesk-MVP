@@ -1,5 +1,6 @@
 """The chat for owners and members. It only reads, and each person sees only their own chats."""
 
+import time
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/gyms/{slug}/chat", tags=["assistant"])
 DAILY = 30
 ROUNDS = 5
 REMEMBERED = 10
+SECONDS = 45  # for a whole answer. The page itself gives up after 60.
 
 RULES = """You are the assistant of {gym}, a gym in Pakistan. You are chatting with {name}, {who}.
 Now it is {now:%A %d %B %Y, %H:%M}. The gym's address: {address}. The gym's phone: {phone}.
@@ -84,6 +86,10 @@ class Answer(BaseModel):
     text: str
 
 
+class NewChat(BaseModel):
+    thread_id: UUID
+
+
 @router.get("")
 def latest_chat(ctx: Chatter) -> Chat:
     thread = ctx.value(
@@ -97,9 +103,26 @@ def latest_chat(ctx: Chatter) -> Chat:
     return Chat(thread_id=thread, messages=messages)
 
 
+@router.post("/new")
+def new_chat(ctx: Chatter) -> NewChat:
+    """Saved at once, so it is still there after a reload. An empty chat is used again."""
+    latest = latest_chat(ctx)
+    if latest.thread_id and not latest.messages:
+        return NewChat(thread_id=latest.thread_id)
+    thread_id = uuid4()
+    ctx.run(
+        "insert into chat_threads (id, gym_id, user_id, created_at)"
+        " values (:id, :gym, :user, clock_timestamp())",
+        id=thread_id,
+        user=ctx.user_id,
+    )
+    return NewChat(thread_id=thread_id)
+
+
 @router.post("")
 def ask(visit: ChatVisits, body: Question) -> Answer:
     """The database is not held open while the model thinks: each step has its own transaction."""
+    until = time.monotonic() + SECONDS
     with visit() as ctx:
         role, user = ctx.role, ctx.user_id
         gym = ctx.one(
@@ -142,15 +165,16 @@ def ask(visit: ChatVisits, body: Question) -> Answer:
     for round_ in range(ROUNDS):
         # In the last round it must answer with what it has.
         offered = tools.declared(role) if round_ < ROUNDS - 1 else []
-        reply = model.reply(rules, turns, offered)
+        reply = model.reply(rules, turns, offered, until)
         spent = [spent[0] + reply.input_tokens, spent[1] + reply.output_tokens]
         text = reply.text
         if text and not reply.calls:
             break
         if not reply.calls:
             continue  # an empty answer now and then: ask again
+        ready = [(call, tools.prepare(role, call, until)) for call in reply.calls[:6]]
         with visit() as ctx:
-            answers = [(call, tools.use(ctx, call)) for call in reply.calls[:6]]
+            answers = [(call, answer(ctx)) for call, answer in ready]
         turns += [reply.raw, model.results(answers)]
     text = text or "Sorry, I could not answer that. Please ask in another way."
 

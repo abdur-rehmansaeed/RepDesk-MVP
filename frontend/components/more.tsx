@@ -75,7 +75,7 @@ export function More({ items }: { items: (Item | false | null | undefined)[] }) 
         More
       </Button>
       {open && (
-        <ul className={`absolute top-full z-20 mt-1 w-56 rounded-md border border-field bg-white py-1 shadow-md ${toRight ? "left-0" : "right-0"}`}>
+        <ul className={`absolute top-full z-20 mt-1 w-56 rounded-md border border-field bg-surface py-1 shadow-md ${toRight ? "left-0" : "right-0"}`}>
           {shown.map((item) => (
             <li key={item.label}>{entry(item)}</li>
           ))}

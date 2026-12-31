@@ -5,7 +5,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DataError, DBAPIError
 
 logger = logging.getLogger("app.errors")
 
@@ -30,11 +30,17 @@ CONSTRAINTS = {
     "gym_users_one_active_owner": "This gym already has an owner.",
     "whatsapp_number_live_once": "This number is already connected to another gym.",
     "reminder_rules_gym_id_trigger_offset_days_key": "There is already a rule for that day.",
+    "saas_invoices_gym_id_period_month_key": "There is already an invoice for this month.",
     "payments_gym_id_idempotency_key_key": "This payment was already recorded.",
 }
 
 
+NOT_VALID = "One of these values is not valid. Check them and try again."
+
+
 def database_error(error: DBAPIError) -> AppError | None:
+    if isinstance(error, DataError):  # such as a hidden NUL character or a number that is too big
+        return AppError(422, NOT_VALID)
     diag = getattr(error.orig, "diag", None)
     state, name = getattr(error.orig, "sqlstate", None), getattr(diag, "constraint_name", None)
     if name in CONSTRAINTS:
@@ -72,6 +78,10 @@ def install(app: FastAPI) -> None:
         return JSONResponse(
             {"message": reason if ours else f"{field_name(first['loc'])}: {reason}"}, 422
         )
+
+    @app.exception_handler(OverflowError)
+    def impossible_date(_: Request, error: OverflowError):
+        return reply(AppError(422, NOT_VALID))  # a date past the year 9999
 
     @app.exception_handler(DBAPIError)
     def database(request: Request, error: DBAPIError):

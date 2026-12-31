@@ -151,6 +151,15 @@ class Practice(Meta):
         return f"practice-{uuid4()}"
 
 
+def verdict(template: dict) -> tuple[str, str | None]:
+    """Meta's answer about a template, as we save it: the status and why it was rejected."""
+    status, reason = template.get("status", "PENDING").lower(), template.get("rejected_reason")
+    return (
+        status if status in ("approved", "rejected") else "pending",
+        None if reason in (None, "NONE") else reason[:300],
+    )
+
+
 def practising() -> bool:
     return settings.whatsapp_mode != "meta"
 

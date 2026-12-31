@@ -34,16 +34,47 @@ test("superadmin creates, bills, suspends and imports a gym", async ({ page }) =
     await owner.getByRole("button", { name: "Save password" }).click();
     await owner.waitForURL("**/dashboard");
 
+    // Later they change it again from their account settings, and stay signed in here.
+    await owner.goto(`/${name.toLowerCase().replace(/ /g, "-")}/account`);
+    await owner.getByLabel("Current password").fill("Owner-pass-1");
+    await owner.getByLabel("New password", { exact: true }).fill("Owner-pass-2");
+    await owner.getByLabel("New password again").fill("Owner-pass-2");
+    await owner.getByRole("button", { name: "Save password" }).click();
+    await expect(owner.getByText("Your password is changed.")).toBeVisible();
+    await expect(owner.getByLabel("Current password")).toHaveValue("");
+    await owner.reload();
+    await expect(owner.getByLabel("Current password")).toBeVisible();
+
     await page.getByRole("button", { name: "Suspend gym" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Suspend gym" }).click();
     await expect(page.getByRole("button", { name: "Reactivate gym" })).toBeVisible();
     await owner.reload();
     await expect(owner.getByText("This gym's account is paused.")).toBeVisible();
+    await expect(owner.getByRole("button", { name: "Log out" })).toBeVisible();
+    // Reactivating offers an invoice that is due in 7 days.
     await page.getByRole("button", { name: "Reactivate gym" }).click();
+    const inAWeek = new Date(Date.now() + 7 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
+    await expect(page.getByLabel("Due")).toHaveValue(inAWeek);
+    await page.getByRole("button", { name: "No invoice now" }).click();
     await expect(page.getByRole("button", { name: "Suspend gym" })).toBeVisible();
 
+    // The owner's email had a mistake. They sign in with the corrected one and the same password.
+    await page.getByRole("button", { name: "Correct email" }).click();
+    await page.getByLabel("Email", { exact: true }).fill(`new-${email}`);
+    await fitsPhone(page);
+    await page.getByRole("button", { name: "Save email" }).click();
+    await expect(page.getByText(`new-${email}`)).toBeVisible();
+    await owner.getByRole("button", { name: "Log out" }).click();
+    await owner.waitForURL("**/login");
+    await signIn(owner, `new-${email}`, "Owner-pass-2");
+    await owner.waitForURL("**/dashboard");
+
     await page.getByRole("button", { name: "Billing" }).click();
-    await expect(page.getByText("The first invoice is created")).toBeVisible();
+    await expect(page.getByText("No invoices yet.")).toBeVisible();
+    await page.getByRole("button", { name: "Create invoice" }).click();
+    await fitsPhone(page);
+    await page.getByRole("dialog").getByRole("button", { name: "Create invoice" }).click();
+    await expect(page.getByRole("button", { name: "Mark as received" })).toHaveCount(1);
     await fitsPhone(page);
 
     // Bring in two members from a file; the third has no number and is left out.

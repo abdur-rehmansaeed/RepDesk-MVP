@@ -5,9 +5,9 @@ import { useState } from "react";
 
 import { useGymPath, useMe } from "@/components/account";
 import { MemberTable } from "@/components/members/table";
-import { Badge, Section, Empty, Field, Loaded, Page, Row, Rows, Tabs } from "@/components/ui";
-import { day, dayTime, rupees, today } from "@/lib/format";
-import { useApi } from "@/lib/hooks";
+import { Badge, Card, Section, Empty, Field, Loaded, Page, Row, Rows, Tabs } from "@/components/ui";
+import { day, dayTime, rupees } from "@/lib/format";
+import { useApi, useToday } from "@/lib/hooks";
 import type { CashDay } from "@/lib/types";
 
 const receipts = (count: number) => `${count} ${count === 1 ? "receipt" : "receipts"}`;
@@ -15,14 +15,17 @@ const receipts = (count: number) => `${count} ${count === 1 ? "receipt" : "recei
 function Cash() {
   const params = useSearchParams();
   const me = useMe();
-  // The dashboard links here with the first day of the month.
-  const [from, setFrom] = useState(() => params.get("from") ?? today());
-  const [until, setUntil] = useState(today());
+  const today = useToday();
+  // The dashboard links here with the first day of the month. A day nobody chose is today, also after midnight.
+  const [chosenFrom, setFrom] = useState(() => params.get("from"));
+  const [chosenUntil, setUntil] = useState<string>();
+  const from = chosenFrom ?? today;
+  const until = chosenUntil ?? today;
   const cash = useApi<CashDay>(`${useGymPath()}/cash?day=${from}&until=${until}`);
   const isOwner = me.role === "owner";
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+      <Card className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
         <Loaded from={cash}>
           {(data) => (
             <div>
@@ -41,7 +44,7 @@ function Cash() {
             <Field
               label="From"
               type="date"
-              max={today()}
+              max={today}
               value={from}
               onChange={(event) => {
                 const date = event.target.value;
@@ -51,12 +54,12 @@ function Cash() {
                 setFrom(date);
               }}
             />
-            <Field label="To" type="date" min={from} max={today()} value={until} onChange={(event) => event.target.value && setUntil(event.target.value)} />
+            <Field label="To" type="date" min={from} max={today} value={until} onChange={(event) => event.target.value && setUntil(event.target.value)} />
           </div>
         )}
-      </div>
+      </Card>
       {cash.data && (
-        <div className={`grid items-start gap-x-12 gap-y-8 ${isOwner && cash.data.by_staff.length > 0 ? "lg:grid-cols-[1fr_2fr]" : ""}`}>
+        <div className={`grid items-start gap-6 ${isOwner && cash.data.by_staff.length > 0 ? "lg:grid-cols-[1fr_2fr]" : ""}`}>
           {isOwner && cash.data.by_staff.length > 0 && (
             <Section title="Cash by person">
               <Rows>
@@ -98,6 +101,7 @@ export default function FeesPage() {
   const params = useSearchParams();
   const me = useMe();
   const gym = useGymPath();
+  const today = useToday();
   const [tab, setTab] = useState(() => params.get("tab") ?? "cash");
   return (
     <Page title="Fees">
@@ -112,7 +116,7 @@ export default function FeesPage() {
       {tab === "cash" ? (
         <Cash />
       ) : (
-        <MemberTable path={`${gym}/members?status=owing`} href={(id) => `/${me.gym_slug}/members/${id}`} />
+        <MemberTable key={today} path={`${gym}/members?status=owing`} href={(id) => `/${me.gym_slug}/members/${id}`} />
       )}
     </Page>
   );

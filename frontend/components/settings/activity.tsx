@@ -14,6 +14,8 @@ const NAMES: Record<string, string> = {
   reschedule_accept: "New time accepted",
   reschedule_decline: "New time declined",
   reschedule_withdraw: "New time request withdrawn",
+  own_name_changed: "Changed their own name",
+  own_phone_changed: "Changed their own contact number",
   charge_added: "Fee added",
   charge_voided: "Fee voided",
 };

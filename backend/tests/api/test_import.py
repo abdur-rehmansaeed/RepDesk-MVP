@@ -158,7 +158,8 @@ def test_undo_until_a_record_is_used(api):
     body = {"key": "11111111-1111-4111-8111-111111111113", "amount": 100}
     api.post("staff", f"/gyms/iron-house/members/{found['id']}/payments", body, 201)
     refused = api.post("superadmin", f"{PATH}/{again}/undo", expect=409)
-    assert "newer payments" in refused["message"] or "edited" in refused["message"]
+    assert "nothing was undone" in refused["message"].lower()
+    assert refused["message"].endswith(f": {found['full_name']}.")  # only the one in the way
 
 
 def test_csv_wrong_files_and_support_access(api):

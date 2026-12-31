@@ -3,11 +3,12 @@
 import { useState } from "react";
 
 import { useGymPath } from "@/components/account";
+import { LeavingNotice, LeftDialog } from "@/components/schedule/left";
 import { ActionButton, Badge, Button, Section, Check, Dialog, Field, Form, Loaded, Row, Rows, Select, TempPassword } from "@/components/ui";
 import { api } from "@/lib/api";
-import { dayTime, rupees } from "@/lib/format";
+import { dayTime, phone, rupees } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { Coach, NewLogin, Person } from "@/lib/types";
+import type { Coach, NewLogin, Person, Trained } from "@/lib/types";
 
 const ROLES = { owner: "Owner", staff: "Desk staff", coach: "Coach" };
 const TYPES = { general: "General trainer", personal: "Personal trainer", both: "General and personal trainer" };
@@ -37,7 +38,57 @@ const coachBody = (values: Record<string, string>, name: string) => ({
   session_minutes: Number(values.session_minutes),
 });
 
-type Open = "new" | { login: NewLogin; name: string } | { coach: Coach } | { person: Person };
+/** Working coaches stay bookable without a login, so the owner chooses. */
+function TurnOffDialog({ person, onClose, onDone }: { person: Person; onClose: () => void; onDone: (left?: string) => void }) {
+  const gym = useGymPath();
+  return (
+    <Dialog title={`Turn off ${person.full_name}'s access?`} onClose={onClose}>
+      <Form
+        submit="Turn off access"
+        cancel="Keep access"
+        onCancel={onClose}
+        onSave={async (values) => {
+          const stop = values.stop === "on";
+          await api(`${gym}/staff/${person.user_id}`, { method: "PUT", body: { is_active: false, stop_coaching: stop } });
+          onDone(stop ? person.coach_id! : undefined);
+        }}
+      >
+        <p>They can no longer sign in. It stops now.</p>
+        {person.is_coaching && (
+          <>
+            <Check label="Also stop “Working now”, so nobody can book them" name="stop" defaultChecked />
+            <p className="text-sm text-muted">Without this, members can still request and book this coach.</p>
+            <LeavingNotice coachId={person.coach_id!} />
+          </>
+        )}
+      </Form>
+    </Dialog>
+  );
+}
+
+function EditCoachDialog({ coach, onClose, onDone }: { coach: Coach; onClose: () => void; onDone: (left?: string) => void }) {
+  const gym = useGymPath();
+  const [working, setWorking] = useState(coach.is_active);
+  return (
+    <Dialog title="Edit coach" onClose={onClose}>
+      <Form
+        submit="Save coach"
+        onCancel={onClose}
+        onSave={async (values) => {
+          await api(`${gym}/coaches/${coach.id}`, { method: "PUT", body: { ...coachBody(values, values.display_name), is_active: working } });
+          onDone(coach.is_active && !working ? coach.id : undefined);
+        }}
+      >
+        <Field label="Name members see" name="display_name" defaultValue={coach.display_name} required />
+        <CoachFields coach={coach} />
+        <Check label="Working now" checked={working} onChange={(event) => setWorking(event.target.checked)} />
+        {coach.is_active && !working && <LeavingNotice coachId={coach.id} />}
+      </Form>
+    </Dialog>
+  );
+}
+
+type Open = "new" | { left: string } | { off: Person } | { login: NewLogin; name: string } | { coach: Coach } | { person: Person };
 
 export function Team() {
   const gym = useGymPath();
@@ -46,14 +97,16 @@ export function Team() {
   const [open, setOpen] = useState<Open>();
   const [role, setRole] = useState("staff");
   const close = () => setOpen(undefined);
-  const done = () => {
+  /** With a coach who just stopped working: offer to move their members, if there are any. */
+  const done = async (left?: string) => {
     close();
+    if (left && (await api<Trained[]>(`${gym}/coaches/left?coach_id=${left}`)).length) setOpen({ left });
     people.reload();
     coaches.reload();
   };
 
   return (
-    <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+    <div className="grid items-start gap-6 lg:grid-cols-2">
       <Section title="Staff and logins" actions={<Button onClick={() => setOpen("new")}>Add person</Button>}>
         <Loaded from={people}>
           {(list) => (
@@ -65,6 +118,7 @@ export function Team() {
                   note={
                     <>
                       <span className="break-all">{person.email}</span>
+                      {person.contact_phone && ` · ${phone(person.contact_phone)}`}
                       <br />
                       {person.last_sign_in_at ? `Last sign-in ${dayTime(person.last_sign_in_at)}` : "Has not signed in yet"}
                     </>
@@ -87,16 +141,21 @@ export function Team() {
                           Reset password
                         </ActionButton>
                       )}
-                      <ActionButton
-                        look="plain"
-                        confirm={person.is_active ? { title: `Turn off ${person.full_name}'s access?`, text: "It stops now.", yes: "Turn off access", no: "Keep access" } : undefined}
-                        action={async () => {
-                          await api(`${gym}/staff/${person.user_id}`, { method: "PUT", body: { is_active: !person.is_active } });
-                          people.reload();
-                        }}
-                      >
-                        {person.is_active ? "Turn off access" : "Turn on access"}
-                      </ActionButton>
+                      {person.is_active ? (
+                        <Button look="plain" onClick={() => setOpen({ off: person })}>
+                          Turn off access
+                        </Button>
+                      ) : (
+                        <ActionButton
+                          look="plain"
+                          action={async () => {
+                            await api(`${gym}/staff/${person.user_id}`, { method: "PUT", body: { is_active: true } });
+                            people.reload();
+                          }}
+                        >
+                          Turn on access
+                        </ActionButton>
+                      )}
                     </>
                   )}
                   {!person.coach_id && (
@@ -178,22 +237,10 @@ export function Team() {
           </Form>
         </Dialog>
       )}
+      {typeof open === "object" && "off" in open && <TurnOffDialog person={open.off} onClose={close} onDone={done} />}
+      {typeof open === "object" && "left" in open && <LeftDialog coachId={open.left} onClose={close} />}
       {typeof open === "object" && "coach" in open && (
-        <Dialog title="Edit coach" onClose={close}>
-          <Form
-            submit="Save coach"
-            onCancel={close}
-            onSave={async (values) => {
-              const body = { ...coachBody(values, values.display_name), is_active: values.is_active === "on" };
-              await api(`${gym}/coaches/${open.coach.id}`, { method: "PUT", body });
-              done();
-            }}
-          >
-            <Field label="Name members see" name="display_name" defaultValue={open.coach.display_name} required />
-            <CoachFields coach={open.coach} />
-            <Check label="Working now" name="is_active" defaultChecked={open.coach.is_active} />
-          </Form>
-        </Dialog>
+        <EditCoachDialog coach={open.coach} onClose={close} onDone={done} />
       )}
     </div>
   );

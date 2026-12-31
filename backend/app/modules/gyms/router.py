@@ -10,6 +10,7 @@ from sqlalchemy import text
 from app.core import db, storage
 from app.core.errors import AppError
 from app.core.permissions import Anyone, Desk, Owner
+from app.core.values import show_time
 
 router = APIRouter(tags=["gym setup"])
 
@@ -124,6 +125,17 @@ def read_settings(ctx: Desk) -> Settings:
 def save_settings(ctx: Owner, body: Settings) -> None:
     columns = ", ".join(f"{name} = :{name}" for name in Settings.model_fields)
     ctx.run(f"update gym_settings set {columns} where gym_id = :gym", **body.model_dump())
+    late = ctx.value(
+        "select max(send_time) from reminder_rules where gym_id = :gym and is_on"
+        " and send_time >= :stop",
+        stop=body.send_until,
+    )
+    if late:
+        raise AppError(
+            409,
+            f"A reminder is set for {show_time(late)} and would never go out. Change it on the"
+            " Messages page first, or let messages stop later.",
+        )
     ctx.audit("settings_changed", "gym", ctx.gym_id, **body.model_dump(mode="json"))
 
 

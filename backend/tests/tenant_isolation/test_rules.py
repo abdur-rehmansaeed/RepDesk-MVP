@@ -84,6 +84,13 @@ def test_gym_user_cannot_make_or_touch_a_superadmin(db, person):
     assert edited.rowcount == 0
 
 
+@pytest.mark.parametrize("person", ["owner", "staff", "coach_user", "member_user"])
+def test_a_contact_number_can_only_be_set_on_your_own_login(db, person):
+    db.act_as(person)
+    edited = db.run("update users set contact_phone = '+923007654321'")
+    assert edited.rowcount == 1
+
+
 def test_owner_cannot_link_the_superadmin_to_a_gym(db):
     db.act_as("owner")
     db.refused(
@@ -267,7 +274,7 @@ def test_import_undo_is_refused_after_an_edit(db, imported):
     db.act_as("staff")
     db.run("update members set full_name = 'Fixed' where id = :m", m=member)
     db.act_as("superadmin")
-    db.refused(UNDO, "were edited", g=GYM, b=batch)
+    db.refused(UNDO, "changed or used after the import: Fixed", g=GYM, b=batch)
 
 
 def test_import_undo_is_refused_after_a_payment(db, imported):
@@ -275,7 +282,7 @@ def test_import_undo_is_refused_after_a_payment(db, imported):
     db.act_as("staff")
     allocate(db, add_payment(db, 100, member), charge, 100)
     db.act_as("superadmin")
-    db.refused(UNDO, "newer payments", g=GYM, b=batch)
+    db.refused(UNDO, "changed or used after the import: Imported", g=GYM, b=batch)
 
 
 # ---------- Change 6: support access ----------
@@ -420,6 +427,9 @@ def test_overlapping_bookings_are_refused(db):
         " values (:g, :b, :c, :m, :s, :e)"
     )
     slot = {"g": GYM, "b": BRANCH, "s": "2030-01-01 10:00+05", "e": "2030-01-01 11:00+05"}
+    db.refused(sql, "no membership on this day", c=COACH, m=MEMBER, **slot)
+    for member in (MEMBER, MEMBER_2):
+        db.run(ADD_MEMBERSHIP, **membership("2030-01-01", "2030-01-31", member))
     late = {**slot, "s": "2030-01-01 10:30+05", "e": "2030-01-01 11:30+05"}
     after = {**slot, "s": "2030-01-01 11:00+05", "e": "2030-01-01 12:00+05"}
     db.run(sql, c=COACH, m=MEMBER, **slot)

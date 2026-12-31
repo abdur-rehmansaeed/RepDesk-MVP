@@ -86,7 +86,7 @@ export function Documents() {
                     note={
                       <>
                         Changed {dayTime(item.updated_at)}
-                        {item.last_error && <span className="block text-red-700">{item.last_error}</span>}
+                        {item.last_error && <span className="block text-bad">{item.last_error}</span>}
                       </>
                     }
                     end={<Badge tone={tone}>{label}</Badge>}

@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 
 import { useGymPath, useMe } from "@/components/account";
+import { CheckedIn, CheckInButton } from "@/components/check-in";
 import {
   ChargeDialog,
   EditDialog,
@@ -16,11 +17,12 @@ import { History } from "@/components/members/history";
 import { Summary } from "@/components/members/summary";
 import { chargeName } from "@/components/members/status";
 import { More } from "@/components/more";
+import { plural } from "@/components/schedule/changes";
 import { ActionButton, Button, ConfirmDialog, Dialog, ErrorNote, Loaded, Notice, Page, type Question, Section, TempPassword } from "@/components/ui";
 import { api } from "@/lib/api";
 import { day, rupees, today } from "@/lib/format";
 import { useAction, useApi } from "@/lib/hooks";
-import type { MemberProfile, NewLogin } from "@/lib/types";
+import type { CheckIn, MemberProfile, NewLogin } from "@/lib/types";
 
 export default function MemberPage() {
   const { id } = useParams<{ id: string }>();
@@ -30,6 +32,7 @@ export default function MemberPage() {
   const member = useApi<MemberProfile>(`${gym}/members/${id}`);
   const [dialog, setDialog] = useState<ReactNode>();
   const login = useAction();
+  const [checkedIn, setCheckedIn] = useState<CheckIn>();
   const isOwner = me.role === "owner";
 
   const close = () => setDialog(undefined);
@@ -70,7 +73,8 @@ export default function MemberPage() {
         };
         const actions = !archived && (
           <>
-            <Button onClick={() => setDialog(<RenewDialog {...props} />)}>{data.membership_id ? "Renew" : "Start membership"}</Button>
+            <CheckInButton member={data} onDone={setCheckedIn} />
+            <Button look="secondary" onClick={() => setDialog(<RenewDialog {...props} />)}>{data.membership_id ? "Renew" : "Start membership"}</Button>
             {data.balance > 0 && (
               <Button look="secondary" onClick={() => setDialog(<PaymentDialog {...props} />)}>
                 Take payment
@@ -78,7 +82,7 @@ export default function MemberPage() {
             )}
             <More
               items={[
-                { label: "Edit details", onClick: () => setDialog(<EditDialog {...props} />) },
+                { label: "Edit details", onClick: () => setDialog(<EditDialog {...props} onClose={() => saved()} />) },
                 !!data.current_membership_id && { label: "Freeze", onClick: () => setDialog(<FreezeDialog {...props} />) },
                 { label: "Add a fee", onClick: () => setDialog(<ChargeDialog {...props} />) },
                 data.can_message &&
@@ -109,6 +113,7 @@ export default function MemberPage() {
         return (
           <Page title={data.full_name}>
             <Summary member={data} actions={actions} />
+            {checkedIn && <CheckedIn checkIn={checkedIn} onChange={setCheckedIn} />}
             {login.error && <ErrorNote>{login.error.message}</ErrorNote>}
             {data.freezes
               .filter((freeze) => freeze.ends_on >= today())
@@ -224,7 +229,18 @@ export default function MemberPage() {
                     <ActionButton
                       confirm={{
                         title: `Archive ${data.full_name}?`,
-                        text: "They can no longer see their page. You can bring them back.",
+                        text: (
+                          <>
+                            They can no longer see their page. You can bring them back.
+                            {data.balance > 0 && (
+                              <span className="mt-3 block">
+                                They still owe <strong>{rupees(data.balance)}</strong>. It leaves &quot;Still owed&quot; and is shown under &quot;Owed by archived members&quot;.
+                              </span>
+                            )}
+                            {data.current_membership_id && data.expires_on && <span className="mt-3 block">Their membership runs until {day(data.expires_on)}.</span>}
+                            {data.coming_sessions > 0 && <span className="mt-3 block">{plural(data.coming_sessions, "booked session")} will be cancelled.</span>}
+                          </>
+                        ),
                         yes: "Archive member",
                         no: "Keep member",
                       }}

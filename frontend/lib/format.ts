@@ -14,6 +14,16 @@ export function day(value: string | null | undefined): string {
   });
 }
 
+/** "2026-12-30" shown as "Wednesday, 30 December 2026". */
+export const longDay = (value: string) =>
+  new Date(`${value}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(/^(\w+) /, "$1, ");
+
+/** The next round number at or above this one, for the top of a chart: 37,200 gives 40,000. */
+export function roundUp(value: number): number {
+  const unit = 10 ** Math.floor(Math.log10(value));
+  return [1, 2, 4, 5, 6, 8, 10].map((n) => n * unit).find((n) => n >= value)!;
+}
+
 export function weekday(value: string): string {
   return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-GB", {
     weekday: "short",
@@ -63,6 +73,12 @@ export function monthAfter(value: string): string {
   const [year, month, date] = value.split("-").map(Number);
   const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return new Date(Date.UTC(year, month, Math.min(date, last))).toISOString().slice(0, 10);
+}
+
+/** "Ali Raza Khan" as "AK": the first and last word. */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/);
+  return [words[0], ...(words.length > 1 ? [words.at(-1)!] : [])].map((word) => [...word][0] ?? "").join("").toUpperCase();
 }
 
 /** "GREEN" or "approved" from another service, shown as "Green" and "Approved". */

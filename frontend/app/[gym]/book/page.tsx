@@ -95,7 +95,7 @@ export default function BookPage() {
             coming.length === 0 ? (
               <Empty>{later ? `Your next session is on ${day(later)}.` : "You have no sessions booked."}</Empty>
             ) : (
-              <ul className="border-y border-line">
+              <ul>
                 <SessionItem session={coming[0]} large showDate onChange={refresh} />
               </ul>
             )
@@ -125,7 +125,7 @@ export default function BookPage() {
           </Loaded>
         )}
       </Loaded>
-      <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         {coming.length > 1 && (
           <Section title="Later sessions">
             <SessionList list={coming.slice(1)} first={5} showDate onChange={refresh} />

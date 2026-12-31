@@ -7,11 +7,14 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import text
 
+from app.core.errors import AppError
 from app.core.tenancy import open_context
 from app.core.values import today
 from app.modules.fees import router as fees
 from app.modules.fees import service
 from app.modules.whatsapp import meta
+from app.modules.whatsapp import router as whatsapp
+from app.worker import db as worker_db
 from app.worker import reminders, sender
 
 SLUG = "test-messages"
@@ -249,3 +252,105 @@ def test_a_new_number_reaches_at_most_250_people_a_day(worker, desk):
     sent = [one(worker, message).status for message in more].count("sent")
     assert sent_before == 246
     assert sent == 250 - sent_before
+
+
+def test_someone_who_stopped_gets_no_waiting_message(worker, desk):
+    """The sender itself checks, also before the clean-up has run."""
+    stays, stops = desk.members(*[{"started": 10, "ends": 2}] * 2)
+    reminders.queue_reminders()
+    everything = "update outbox set send_after = now() - interval '10 years' where member_id = :id"
+    for member in (stays, stops):
+        worker.execute(text(everything), {"id": member})
+    stop = "update members set whatsapp_opted_out_at = now() where gym_id = :gym and id = :id"
+    desk.run(lambda ctx: ctx.run(stop, id=stops))
+    sender.send_waiting()
+    assert messages(worker, stays)[0].status == "sent"
+    assert messages(worker, stops)[0].status == "queued"
+    reminders.cancel_stale()
+    assert messages(worker, stops)[0].status == "cancelled"
+
+
+def test_only_some_failed_messages_can_go_again(desk):
+    """Really saved, because the worker writes them and the desk reads them, and cancelled at the
+    end. That a message of an earlier day is refused needs an old row, which no role may write."""
+    member, stopped = desk.members(*[{"started": 10, "ends": 20}] * 2)
+    stop = "update members set whatsapp_opted_out_at = now() where gym_id = :gym and id = :id"
+    made = []
+
+    def fail(member, purpose="receipt"):
+        with worker_db.begin() as conn:
+            message = conn.execute(
+                text(
+                    "insert into outbox (gym_id, member_id, to_phone, purpose, params, dedupe_key)"
+                    " select gym_id, id, phone, :purpose, '{}', 'test:' || gen_random_uuid()"
+                    " from members where id = :member returning id"
+                ),
+                {"member": member, "purpose": purpose},
+            ).scalar()
+            failed = text("update outbox set status = 'failed' where id = :id")
+            conn.execute(failed, {"id": message})
+        made.append(message)
+        return message
+
+    def failed():
+        return desk.run(lambda ctx: whatsapp.list_messages(ctx, "failed", 1))
+
+    try:
+        before = failed()
+        fresh, theirs, test = fail(member), fail(stopped), fail(member, "test")
+        desk.run(lambda ctx: ctx.run(stop, id=stopped))
+        shown = failed()
+        assert shown.total == before.total + 2 and shown.failed == before.failed + 2  # no test
+        can = {item.id: item.can_retry for item in shown.items}
+        assert (can[fresh], can[theirs]) == (True, False) and test not in can
+        for message in (theirs, test):
+            with pytest.raises(AppError, match="cannot be sent again"):
+                desk.run(lambda ctx, id=message: whatsapp.retry(ctx, id))
+        with pytest.raises(AppError) as unknown:
+            desk.run(lambda ctx: whatsapp.retry(ctx, uuid4()))
+        assert unknown.value.status == 404
+
+        def again(ctx):
+            whatsapp.retry(ctx, fresh)
+            find = "select status from outbox where gym_id = :gym and id = :id"
+            assert ctx.value(find, id=fresh) == "queued"
+            raise KeyError("undo")  # so that no real worker sends it
+
+        with pytest.raises(KeyError):
+            desk.run(again)
+    finally:
+        with worker_db.begin() as conn:
+            conn.execute(
+                text("update outbox set status = 'cancelled' where id = any(:ids)"), {"ids": made}
+            )
+
+
+def test_the_worker_asks_meta_about_waiting_templates(worker, desk, monkeypatch):
+    changed = "update message_templates t set status = :status from gyms g where g.id = t.gym_id"
+    here = " and g.slug = 'test-messages' and t.purpose = :purpose"
+    read = "select t.status, t.rejection_reason, t.name from message_templates t join gyms g"
+    read += " on g.id = t.gym_id where true" + here
+
+    def row(purpose):
+        return worker.execute(text(read), {"purpose": purpose}).one()
+
+    for purpose in ("welcome", "overdue", "receipt"):
+        worker.execute(text(changed + here), {"status": "pending", "purpose": purpose})
+    assert sender.check_templates() == 0  # practice mode asks nobody
+    answers = {
+        row("welcome").name: {"status": "APPROVED", "rejected_reason": "NONE"},
+        row("overdue").name: {"status": "REJECTED", "rejected_reason": "INVALID_FORMAT"},
+        row("receipt").name: {"status": "PENDING"},
+    }
+
+    class Meta:
+        def list_templates(self, waba_id):
+            return answers
+
+    monkeypatch.setattr(meta, "practising", lambda: False)
+    monkeypatch.setattr(meta, "connect", lambda token: Meta())
+    monkeypatch.setattr(sender, "decrypt", lambda secret: "token")
+    assert sender.check_templates() >= 2
+    assert row("welcome")[:2] == ("approved", None)
+    assert row("overdue")[:2] == ("rejected", "INVALID_FORMAT")
+    assert row("receipt").status == "pending"

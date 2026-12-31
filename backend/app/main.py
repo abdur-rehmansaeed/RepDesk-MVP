@@ -9,6 +9,7 @@ from app.modules.accounts.router import router as accounts
 from app.modules.assistant.documents import router as documents
 from app.modules.assistant.router import router as assistant
 from app.modules.booking.router import router as booking
+from app.modules.checkins.router import router as check_ins
 from app.modules.coaches.router import router as coaches
 from app.modules.fees.router import router as fees
 from app.modules.gyms.admin import router as admin_gyms
@@ -17,6 +18,7 @@ from app.modules.gyms.staff import router as staff
 from app.modules.members.import_router import router as imports
 from app.modules.members.router import router as members
 from app.modules.plans.router import router as plans
+from app.modules.reports.analytics import router as analytics
 from app.modules.reports.router import router as reports
 from app.modules.signup.router import router as signup
 from app.modules.training.router import router as training
@@ -51,6 +53,7 @@ for router in (
     plans,
     imports,
     members,
+    check_ins,
     fees,
     whatsapp_admin,
     messages,
@@ -60,6 +63,7 @@ for router in (
     booking,
     training,
     reports,
+    analytics,
     assistant,
     documents,
 ):

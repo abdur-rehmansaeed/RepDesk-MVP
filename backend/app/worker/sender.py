@@ -34,6 +34,8 @@ CLAIM = """
         on w.gym_id = o.gym_id and w.disconnected_at is null and w.status = 'connected'
       left join message_templates t on t.gym_id = o.gym_id and t.id = o.template_id
       where o.status = 'queued' and o.send_after <= now()
+        and not exists (select 1 from members m where m.gym_id = o.gym_id and m.id = o.member_id
+          and (m.whatsapp_opted_out_at is not null or m.archived_at is not null))
         and (o.purpose <> all(:reminders)
           or (now() at time zone 'Asia/Karachi')::time between s.send_from and s.send_until)
         and (t.id is null or t.status = 'approved'
@@ -121,6 +123,41 @@ def send_waiting() -> int:
                     {"id": saved["account"]},
                 )
     return len(rows)
+
+
+def check_templates() -> int:
+    """Asks Meta about templates that still wait for approval, with no connection held meanwhile."""
+    if meta.practising():
+        return 0
+    with db.begin() as conn:
+        accounts = conn.execute(
+            text(
+                "select w.gym_id, w.waba_id, w.access_token_encrypted from whatsapp_accounts w"
+                " where w.disconnected_at is null and w.status = 'connected' and exists (select 1"
+                " from message_templates t where t.gym_id = w.gym_id and t.status = 'pending')"
+            )
+        ).all()
+    changed = 0
+    for account in accounts:
+        try:
+            found = meta.connect(decrypt(account.access_token_encrypted)).list_templates(
+                account.waba_id
+            )
+        except meta.SendError as error:
+            logger.warning("templates not checked", extra={"detail": error.message[:200]})
+            continue
+        with db.begin() as conn:
+            for name, template in found.items():
+                status, reason = meta.verdict(template)
+                changed += conn.execute(
+                    text(
+                        "update message_templates set status = :status, rejection_reason = :reason"
+                        " where gym_id = :gym and name = :name and status = 'pending'"
+                        " and status <> :status"
+                    ),
+                    {"gym": account.gym_id, "name": name, "status": status, "reason": reason},
+                ).rowcount
+    return changed
 
 
 def practise_delivery() -> int:

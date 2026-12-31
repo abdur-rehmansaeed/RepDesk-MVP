@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import { Account, useMe } from "@/components/account";
+import { Account } from "@/components/account";
 import { Shell } from "@/components/shell";
 
 const ITEMS = [
@@ -12,7 +12,7 @@ const ITEMS = [
 
 function AdminShell({ children }: { children: ReactNode }) {
   return (
-    <Shell title="Superadmin" name={useMe().full_name} items={ITEMS}>
+    <Shell title="Superadmin" items={ITEMS} settings="/admin/account">
       {children}
     </Shell>
   );

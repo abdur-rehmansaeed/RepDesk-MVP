@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
+from app.core.config import settings
 from app.core.values import today
 from app.worker import scheduler
 from tests.seed import GYM_A, SLUG_A, SLUG_B, seed_id
@@ -14,7 +15,9 @@ G = f"/gyms/{SLUG_A}"
 @pytest.fixture
 def signup(api):
     """Sends the public form of the first gym and returns the waiting request."""
-    code = api.get("owner", f"{G}/poster")["code"]
+    link = api.get("owner", f"{G}/poster")["link"]
+    assert link.startswith(f"{settings.web_url}/join/")
+    code = link.rsplit("/", 1)[1]
     page = api.get(None, f"/public/signup/{code}")
 
     def send(expect=204, **changes):
@@ -36,7 +39,8 @@ def requests(api) -> list[dict]:
 
 
 def approve(api, request, expect=200, person="staff", **body):
-    body = {"kind": "new", "amount_received": 100} | body
+    seen = {"created_at": request["created_at"]}
+    body = {"kind": "new", "amount_received": 100} | seen | body
     return api.post(person, f"{G}/signups/{request['id']}/approve", body, expect)
 
 
@@ -111,7 +115,7 @@ def test_known_number_is_flagged_and_staff_choose(api, signup):
 def test_reject_and_other_gym(api, signup):
     request = signup()
     path = f"/gyms/{SLUG_B}/signups/{request['id']}"
-    body = {"kind": "new", "amount_received": 100}
+    body = {"kind": "new", "amount_received": 100, "created_at": request["created_at"]}
     api.post("staff_b", f"{path}/approve", body, 404)
     api.post("staff_b", f"{path}/reject", {}, 404)
     assert request["id"] not in {r["id"] for r in api.get("staff_b", f"/gyms/{SLUG_B}/signups")}
@@ -123,3 +127,54 @@ def test_old_requests_expire(worker):
     pending = "select count(*) from signup_requests where status = 'pending' and expires_at < now()"
     scheduler.expire_signups()
     assert worker.execute(text(pending)).scalar() == 0
+
+
+def two_plans(api, signup) -> list[dict]:
+    """The gym's own plan and a longer one."""
+    longer = {"name": "Test Three", "duration_value": 3, "duration_unit": "month"}
+    longer |= {"fee": 11000, "admission_fee": 500, "includes_pt": False}
+    made = api.post("owner", f"{G}/plans", longer, 201)
+    return [signup.page["plans"][0], longer | made]
+
+
+def test_a_newer_request_replaces_the_one_that_waits(api, signup):
+    plans = two_plans(api, signup)
+    old = signup(plan_id=plans[0]["id"])
+    form = {"full_name": old["full_name"].upper(), "phone": old["phone"]}
+    later = str(today() + timedelta(days=3))
+    new = signup(plan_id=plans[1]["id"], starts_on=later, **form)
+    assert new["id"] == old["id"] and new["plan_name"] == plans[1]["name"]
+    assert new["starts_on"] == later
+    assert new["quoted_fee"] == plans[1]["fee"] + plans[1]["admission_fee"]
+    assert new["created_at"] > old["created_at"] and new["expires_at"] > old["expires_at"]
+    assert [r["phone"] for r in requests(api)].count(old["phone"]) == 1
+    # The desk still had the first choice on its screen.
+    assert "just changed" in approve(api, old, 409)["message"]
+    saved = approve(api, new)
+    member = api.get("staff", f"{G}/members/{saved['member_id']}")
+    assert member["plan_name"] == plans[1]["name"]
+    # A retry after the answer was lost says where to find the password.
+    assert "Reset password" in approve(api, new, 409)["message"]
+    # After the approval, the same form is a new request.
+    api.auth.member_ready = True
+    signup(**form | {"full_name": old["full_name"]})
+    assert [r["phone"] for r in requests(api)].count(old["phone"]) == 1
+
+
+def test_an_archived_plan_can_be_replaced_while_approving(api, signup):
+    first, second = two_plans(api, signup)
+    request = signup(plan_id=first["id"])
+    assert request["plan_archived"] is False
+    api.as_user("owner")
+    api.sql("update plans set archived_at = now() where id = :id", id=first["id"])
+    [request] = [r for r in requests(api) if r["id"] == request["id"]]
+    assert request["plan_archived"] is True
+    approve(api, request, 404)
+    saved = approve(api, request, plan_id=second["id"])
+    assert api.get("staff", f"{G}/members/{saved['member_id']}")["plan_name"] == second["name"]
+
+
+def test_a_broken_link_gets_a_plain_answer(api):
+    for code in ("ABC", "wrong_code!", "x" * 60, "doesnotexist"):
+        message = api.get(None, f"/public/signup/{code}", 404)["message"]
+        assert message == "This link does not work. Please ask at the desk."

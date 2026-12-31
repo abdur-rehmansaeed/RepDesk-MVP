@@ -9,6 +9,7 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app.core import permissions
+from app.core.config import settings
 from app.main import app
 
 PUBLIC = {
@@ -20,7 +21,7 @@ PUBLIC = {
     ("GET", "/webhooks/whatsapp/{connection_id}"),
     ("POST", "/webhooks/whatsapp/{connection_id}"),
 }
-ANY_LOGIN = {("GET", "/auth/me"), ("POST", "/auth/change-password")}
+ANY_LOGIN = {("GET", "/auth/me"), ("PUT", "/auth/me"), ("POST", "/auth/change-password")}
 
 ALL = {"owner", "staff", "coach", "member"}
 DESK = {"owner", "staff"}
@@ -59,6 +60,10 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("POST", f"{G}/members/{{member_id}}/login"): DESK,
     ("POST", f"{G}/members/{{member_id}}/archive"): DESK,
     ("POST", f"{G}/members/{{member_id}}/erase"): OWNER,
+    ("GET", f"{G}/check-ins"): DESK,
+    ("POST", f"{G}/members/{{member_id}}/check-ins"): DESK,
+    ("PUT", f"{G}/check-ins/{{check_in_id}}/exercise"): DESK,
+    ("POST", f"{G}/check-ins/{{check_in_id}}/undo"): DESK,
     ("GET", f"{G}/me"): MEMBER,
     ("GET", f"{G}/members/{{member_id}}/renewal"): DESK,
     ("POST", f"{G}/members/{{member_id}}/memberships"): DESK,
@@ -68,14 +73,17 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("POST", f"{G}/charges/{{charge_id}}/discount"): OWNER,
     ("POST", f"{G}/charges/{{charge_id}}/void"): OWNER,
     ("POST", f"{G}/memberships/{{membership_id}}/cancel"): OWNER,
+    ("GET", f"{G}/memberships/{{membership_id}}/freeze"): DESK,
     ("POST", f"{G}/memberships/{{membership_id}}/freeze"): DESK,
     ("POST", f"{G}/freezes/{{freeze_id}}/end"): DESK,
     ("GET", f"{G}/receipts/{{payment_id}}"): DESK,
     ("GET", f"{G}/me/receipts/{{payment_id}}"): MEMBER,
     ("GET", f"{G}/cash"): DESK,
     ("GET", f"{G}/dashboard"): DESK,
+    ("GET", f"{G}/analytics"): OWNER,
     ("GET", f"{G}/chat"): CHAT,
     ("POST", f"{G}/chat"): CHAT,
+    ("POST", f"{G}/chat/new"): CHAT,
     ("GET", f"{G}/documents"): OWNER,
     ("POST", f"{G}/documents"): OWNER,
     ("POST", f"{G}/documents/upload"): OWNER,
@@ -97,20 +105,22 @@ ACCESS: dict[tuple[str, str], set[str]] = {
     ("GET", f"{G}/sessions"): ALL,
     ("GET", f"{G}/clients"): COACH,
     ("POST", f"{G}/sessions/{{session_id}}/cancel"): ALL,
-    ("POST", f"{G}/sessions/{{session_id}}/conducted"): COACH,
-    ("POST", f"{G}/sessions/{{session_id}}/missed"): COACH,
+    ("POST", f"{G}/sessions/{{session_id}}/conducted"): TRAINERS,
+    ("POST", f"{G}/sessions/{{session_id}}/missed"): TRAINERS,
     ("POST", f"{G}/sessions/{{session_id}}/reschedule"): ALL,
     ("GET", f"{G}/sessions/open"): ALL,
     ("GET", f"{G}/sessions/{{session_id}}/cancel"): ALL,
     ("GET", f"{G}/bookings/{{series_id}}/cancel"): ALL,
     ("POST", f"{G}/session-requests/{{request_id}}"): ALL,
-    ("GET", f"{G}/members/{{member_id}}/coach"): OWNER,
-    ("POST", f"{G}/members/{{member_id}}/coach"): OWNER,
+    ("GET", f"{G}/coaches/left"): DESK,
+    ("GET", f"{G}/members/{{member_id}}/coach"): DESK,
+    ("POST", f"{G}/members/{{member_id}}/coach"): DESK,
     ("POST", f"{G}/bookings/{{series_id}}/cancel"): ALL,
     ("GET", f"{G}/training-requests"): ALL,
     ("POST", f"{G}/training-requests"): REQUESTER,
     ("POST", f"{G}/training-requests/{{request_id}}/approve"): OWNER,
     ("POST", f"{G}/training-requests/{{request_id}}/reject"): OWNER,
+    ("POST", f"{G}/training-requests/{{request_id}}/withdraw"): MEMBER,
     ("GET", f"{G}/poster"): DESK,
     ("GET", f"{G}/signups"): DESK,
     ("POST", f"{G}/signups/{{request_id}}/approve"): DESK,
@@ -203,3 +213,17 @@ def test_superadmin_endpoints_need_the_superadmin_and_a_code(api):
         api.call(method, "owner", fill(path, ""), 403)
         response = api.call(method, "superadmin!", fill(path, ""), 403)
         assert response["code"] == "needs_mfa"
+
+
+def test_superadmin_needs_no_code_when_the_step_is_off(api, monkeypatch):
+    monkeypatch.setattr(settings, "superadmin_mfa", False)
+    assert not api.get("superadmin!", "/auth/me")["needs_mfa"]
+    assert api.get("superadmin!", "/admin/gyms")
+    for method, path in sorted(k for k in routes() if k[1].startswith("/admin")):
+        api.call(method, None, fill(path, ""), 401)
+        for role in sorted(ALL):
+            api.call(method, role, fill(path, ""), 403)
+        # Made-up ids and empty forms are refused, but never for a missing code.
+        headers = {"Authorization": "Bearer superadmin!"}
+        response = api.client.request(method, fill(path, ""), headers=headers)
+        assert response.status_code in (200, 404, 422), (method, path, response.text)

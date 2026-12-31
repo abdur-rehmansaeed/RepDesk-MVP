@@ -194,17 +194,17 @@ def make_templates(ctx: Context, client: meta.Meta, waba_id: str) -> None:
             found = existing.get(name) or client.create_template(
                 waba_id, name, template.body, template.example
             )
-            status, reason = found.get("status", "PENDING").lower(), found.get("rejected_reason")
+            status, reason = meta.verdict(found)
         except meta.SendError as error:
-            found, status, reason = {}, "draft", error.message
+            found, status, reason = {}, "draft", error.message[:300]
         rows.append(
             {
                 "purpose": purpose,
                 "name": name,
                 "body": template.body,
                 "meta_template_id": found.get("id"),
-                "status": status if status in ("approved", "rejected", "draft") else "pending",
-                "rejection_reason": None if reason in (None, "NONE") else reason[:300],
+                "status": status,
+                "rejection_reason": reason,
             }
         )
     ctx.run(

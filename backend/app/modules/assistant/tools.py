@@ -6,6 +6,7 @@ for members take no member id: they always mean the person asking.
 
 from collections.abc import Callable
 from datetime import date, time, timedelta
+from functools import partial
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -38,8 +39,9 @@ class Members(BaseModel):
         "none",
     ] = Field(
         "all",
-        description="expiring: ends within 7 days. grace: just expired, still allowed in."
-        " overdue: fees past their due date. owing: any unpaid fees. none: no plan yet.",
+        description="active: running, also when expiring or frozen. expiring: ends"
+        " within 7 days. grace: just expired, still allowed in. overdue: fees past"
+        " their due date. owing: any unpaid fees. none: no plan yet.",
     )  # fmt: skip
     search: Annotated[str, Field(max_length=100, description="Part of a name or phone")] = ""
 
@@ -71,8 +73,7 @@ def account(profile: dict) -> dict:
     }
 
 
-def search_gym_info(ctx: Context, args: Question) -> Any:
-    vector = ai.embedding_model().question(args.question)
+def search_gym_info(ctx: Context, vector: list[float]) -> Any:
     return knowledge.search(ctx, ctx.gym_id, vector) or "The gym has not added any information."
 
 
@@ -202,17 +203,29 @@ def declared(role: str) -> list[ai.Tool]:
     return [ai.Tool(f.__name__, about, args.model_json_schema()) for f, args, about in FOR[role]]
 
 
-def use(ctx: Context, call: ai.Call) -> dict:
-    """Runs one tool. Problems are told to the model, which can then correct itself."""
-    for function, args, _ in FOR[ctx.role]:
+def prepare(role: str, call: ai.Call, until: float) -> Callable[[Context], Any]:
+    """Everything a tool needs before the database: its values, and for a search the AI's reading of
+    the question. So no database connection waits for the AI."""
+    for function, kind, _ in FOR[role]:
         if function.__name__ == call.name:
             try:
-                found = function(ctx, args.model_validate(call.args))
-                return {"result": jsonable_encoder(found)}
+                args = kind.model_validate(call.args)
             except ValidationError as error:
-                return {"error": str(error.errors(include_url=False, include_context=False))[:500]}
-            except ai.AIUnavailable:
-                raise
-            except AppError as error:
-                return {"error": error.message}
-    return {"error": "There is no such tool."}
+                problem = str(error.errors(include_url=False, include_context=False))[:500]
+                return partial(refuse, problem)
+            if function is search_gym_info:
+                args = ai.embedding_model().question(args.question, until)
+            return partial(run, function, args)
+    return partial(refuse, "There is no such tool.")
+
+
+def refuse(problem: str, ctx: Context) -> dict:
+    """Problems are told to the model, which can then correct itself."""
+    return {"error": problem}
+
+
+def run(function: Callable, args: Any, ctx: Context) -> dict:
+    try:
+        return {"result": jsonable_encoder(function(ctx, args))}
+    except AppError as error:
+        return {"error": error.message}

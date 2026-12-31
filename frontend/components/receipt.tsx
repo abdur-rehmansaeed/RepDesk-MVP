@@ -28,7 +28,7 @@ export function ReceiptPage({ path }: { path: string }) {
           }
         >
           {data.voided_at && <Notice tone="bad">This payment was voided on {dayTime(data.voided_at)}: {data.void_reason}</Notice>}
-          <article className="w-full max-w-md border-y border-line py-5 print:border-0">
+          <article className="w-full max-w-md rounded-xl border border-line bg-surface p-5 print:border-0 print:p-0">
             <p className="font-head text-lg font-semibold">{data.gym_name}</p>
             <p className="text-sm text-muted">{[data.gym_address, data.gym_phone].filter(Boolean).join(" · ")}</p>
             <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">

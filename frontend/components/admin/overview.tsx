@@ -2,27 +2,35 @@
 
 import { useState } from "react";
 
-import { ActionButton, Section, Dialog, Notice, Row, Rows, TempPassword } from "@/components/ui";
+import { NewInvoice } from "@/components/admin/billing";
+import { ActionButton, Button, Section, Dialog, Field, Form, Notice, Row, Rows, TempPassword } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dayTime } from "@/lib/format";
 import type { GymDetail, NewLogin } from "@/lib/types";
 
 export function Overview({ gym, onChange }: { gym: GymDetail; onChange: () => void }) {
   const [reset, setReset] = useState<NewLogin>();
+  const [editing, setEditing] = useState(false);
+  const [reactivated, setReactivated] = useState(false);
   const path = `/admin/gyms/${gym.id}`;
   const act = (action: string, body?: unknown) => async () => {
     await api(`${path}/${action}`, { method: "POST", body });
     onChange();
   };
   return (
-    <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+    <div className="grid items-start gap-6 lg:grid-cols-2">
       <Section title="Owner">
         <Rows>
           <Row title={gym.owner_name ?? "No owner"} note={gym.owner_email} />
           <Row title="Last sign-in" end={dayTime(gym.owner_last_sign_in)} />
           <Row title="Gym created" end={dayTime(gym.created_at)} />
         </Rows>
-        <div className="mt-4">
+        <div className="mt-4 flex flex-wrap items-start gap-x-6 gap-y-2">
+          {gym.owner_email && (
+            <Button look="secondary" onClick={() => setEditing(true)}>
+              Correct email
+            </Button>
+          )}
           <ActionButton
             confirm={{ title: `Reset ${gym.owner_name}'s password?`, text: "They get a new temporary password. Their current one stops working.", yes: "Reset password", no: "Keep current password" }}
             action={async () => setReset(await api<NewLogin>(`${path}/owner/reset-password`, { method: "POST" }))}
@@ -58,12 +66,43 @@ export function Overview({ gym, onChange }: { gym: GymDetail; onChange: () => vo
             Suspend gym
           </ActionButton>
         ) : (
-          <ActionButton action={act("reactivate")}>
+          <ActionButton
+            action={async () => {
+              await act("reactivate")();
+              setReactivated(true);
+            }}
+          >
             Reactivate gym
           </ActionButton>
         )}
       </Section>
 
+      {reactivated && (
+        <NewInvoice
+          gym={gym}
+          reactivated
+          onClose={() => setReactivated(false)}
+          onDone={() => {
+            setReactivated(false);
+            onChange();
+          }}
+        />
+      )}
+      {editing && (
+        <Dialog title="Correct the owner's email" onClose={() => setEditing(false)}>
+          <Form
+            submit="Save email"
+            onCancel={() => setEditing(false)}
+            onSave={async ({ email }) => {
+              await api(`${path}/owner/email`, { method: "PUT", body: { email } });
+              setEditing(false);
+              onChange();
+            }}
+          >
+            <Field label="Email" name="email" type="email" defaultValue={gym.owner_email ?? ""} hint="They sign in with this email from now on. Their password stays the same." required />
+          </Form>
+        </Dialog>
+      )}
       {reset && (
         <Dialog title="New temporary password" onClose={() => setReset(undefined)}>
           <TempPassword name={gym.owner_name ?? "the owner"} login={reset.login} password={reset.temp_password} />

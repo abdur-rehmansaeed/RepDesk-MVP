@@ -21,6 +21,7 @@ router = APIRouter(prefix="/webhooks/whatsapp", tags=["webhook"])
 logger = logging.getLogger(__name__)
 
 MAX_BYTES = 3 * 1024 * 1024  # Meta's own limit
+STOPS = ("STOP", "PLEASE STOP", "STOP MESSAGES", "UNSUBSCRIBE")
 DETAILS = "MY DETAILS"  # what the counter QR sends
 SIGNUP = "NEW MEMBER SIGNUP"  # how the message from the public signup page starts
 
@@ -114,7 +115,9 @@ def answer(conn: Connection, connection_id: UUID, message: dict) -> None:
     ).scalar()
     if not found:  # seen before, or the number was disconnected
         return
-    word = said.strip().upper().rstrip(".!")
+    word = " ".join(said.upper().split()).rstrip(" .,!?…۔؟")
+    if word in STOPS:
+        word = "STOP"
     if word in ("STOP", "START"):
         conn.execute(
             text("select app.set_opt_out(:id, :phone, :out)"),

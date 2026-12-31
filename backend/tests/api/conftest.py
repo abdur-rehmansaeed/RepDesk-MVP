@@ -66,6 +66,9 @@ class FakeAuth:
     def set_phone(self, auth_id: UUID, phone: str) -> None:
         self.logins = {k: v for k, v in self.logins.items() if v != auth_id} | {phone: auth_id}
 
+    def set_email(self, auth_id: UUID, email: str) -> None:
+        self.set_phone(auth_id, email)
+
     def delete_login(self, auth_id: UUID) -> None:
         self.deleted.append(auth_id)
 
@@ -141,6 +144,12 @@ class Api:
         return self.sql(statement, **params).scalar()
 
 
+@pytest.fixture(autouse=True)
+def mfa_on(monkeypatch):
+    """The step is on in tests, whatever backend/.env says. A test can turn it off."""
+    monkeypatch.setattr(settings, "superadmin_mfa", True)
+
+
 @pytest.fixture
 def api(auth_ids, monkeypatch):
     fake = FakeAuth(auth_ids)
@@ -156,7 +165,14 @@ def api(auth_ids, monkeypatch):
         sub = str(auth_ids[login]) if login else name
         return {"sub": sub, "aal": "aal1" if name.endswith("!") else "aal2", "raw": name}
 
-    for name in ("create_login", "set_password", "set_phone", "delete_login", "sign_in"):
+    for name in (
+        "create_login",
+        "set_password",
+        "set_phone",
+        "set_email",
+        "delete_login",
+        "sign_in",
+    ):
         monkeypatch.setattr(auth, name, getattr(fake, name))
     monkeypatch.setattr(auth, "sign_out_others", lambda token: None)
     app.dependency_overrides[auth.read_token] = token

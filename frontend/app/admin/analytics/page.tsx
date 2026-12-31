@@ -34,7 +34,7 @@ export default function AnalyticsPage() {
                   ]}
                 />
               </Section>
-              <div className="grid items-start gap-x-12 gap-y-10 lg:grid-cols-2">
+              <div className="grid items-start gap-6 lg:grid-cols-2">
                 {gyms.map((gym) => {
                   const [tone, label] = CONNECTION[gym.connection];
                   return (
@@ -68,7 +68,7 @@ export default function AnalyticsPage() {
 
 function Figures({ items }: { items: [string, string][] }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-y border-line py-4 sm:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
       {items.map(([label, value]) => (
         <div key={label}>
           <dt className="text-sm text-muted">{label}</dt>

@@ -41,7 +41,7 @@ test("staff adds a member, takes part payment, clears dues and freezes", async (
 
   await page.goto(memberPage);
   await expect(page.getByTestId("balance")).toHaveText("Rs 0");
-  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: "More" }).first().click();
   await page.getByRole("button", { name: "Freeze" }).click();
   await page.getByLabel("Last frozen day").fill(await page.getByLabel("From", { exact: true }).inputValue());
   await page.getByRole("dialog").getByRole("button", { name: "Freeze" }).click();

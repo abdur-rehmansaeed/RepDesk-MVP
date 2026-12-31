@@ -101,7 +101,7 @@ export function GymProfile() {
   return (
     <Loaded from={profile}>
       {(data) => (
-        <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-[2fr_1fr]">
+        <div className="grid items-start gap-6 lg:grid-cols-[2fr_1fr]">
           <Section title="Gym profile">
             <ProfileForm profile={data} />
           </Section>

@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 
 import { SmallPage } from "@/components/shell";
 import { Button, ErrorNote, Field, Form } from "@/components/ui";
+import { api } from "@/lib/api";
+import { homeFor, type Me } from "@/lib/session";
 import { signOut, supabase } from "@/lib/supabase";
 
 type Factor = { id: string; uri?: string; secret?: string };
@@ -30,18 +32,22 @@ export default function CodePage() {
 
   useEffect(() => {
     let current = true;
+    async function open() {
+      const me = await api<Me>("/auth/me");
+      if (!current) return;
+      if (!me.needs_mfa) return router.replace(homeFor(me));
+      const found = await findFactor();
+      if (current) setFactor(found);
+    }
     // The short wait stops React's double run in development from creating two factors.
     const timer = setTimeout(() => {
-      findFactor().then(
-        (found) => current && setFactor(found),
-        () => current && setFailed(true),
-      );
+      open().catch(() => current && setFailed(true));
     }, 50);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [router]);
 
   async function check({ code }: Record<string, string>) {
     const { error } = await supabase().auth.mfa.challengeAndVerify({ factorId: factor!.id, code: code.trim() });

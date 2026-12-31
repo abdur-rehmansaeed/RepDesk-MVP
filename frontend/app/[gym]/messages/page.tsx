@@ -73,13 +73,13 @@ function Messages({ status }: { status: string }) {
                       note={
                         <>
                           <span className="block whitespace-pre-line">{item.text}</span>
-                          {item.last_error && <span className="block text-red-700">{item.last_error}</span>}
+                          {item.last_error && <span className="block text-bad">{item.last_error}</span>}
                           {item.sent_at ? `Sent ${dayTime(item.sent_at)}` : `Created ${dayTime(item.created_at)}`}
                         </>
                       }
                       end={<Badge tone={tone}>{label}</Badge>}
                     >
-                      {item.status === "failed" && item.purpose !== "test" && (
+                      {item.can_retry && (
                         <ActionButton
                           action={async () => {
                             await api(`${gym}/messages/${item.id}/retry`, { method: "POST" });

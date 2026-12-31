@@ -101,6 +101,7 @@ class Session(BaseModel):
     replacement: Literal["none", "owed", "lost"] | None = None  # empty for older cancellations
     replacement_until: date | None = None
     reschedule_until: date | None = None  # set only if this person can reschedule it
+    is_own: bool = False  # this person is its coach, so they mark it
     changes: list[Change] = []
 
 
@@ -136,7 +137,8 @@ SESSIONS = (
     "   and o.id = s.rescheduled_from) as replaces,"
     " case when s.missed_at is not null or s.replacement_until >= app.today()"
     "   or (s.status = 'booked' and s.starts_at > now())"
-    "   then app.can_reschedule(s.id) end as reschedule_until"
+    "   then app.can_reschedule(s.id) end as reschedule_until,"
+    " coalesce(s.coach_id = (select app.own_coach_profile()), false) as is_own"
     " from sessions s"
     " join coaches c on c.gym_id = s.gym_id and c.id = s.coach_id"
     " join members m on m.gym_id = s.gym_id and m.id = s.member_id where s.gym_id = :gym"
@@ -244,6 +246,11 @@ def assign_trainer(ctx: Desk, body: NewAssignment) -> dict[str, int]:
         raise AppError(409, "Choose a general trainer who is working.")
     if body.starts_on < today():
         raise AppError(422, "Start today or later.")
+    # Two people assigning at once wait for each other here.
+    ctx.run(
+        "select 1 from members where gym_id = :gym and id = :id for no key update",
+        id=body.member_id,
+    )
     state = ctx.value("select app.booking_state(:id)", id=body.member_id)
     if not state or state["status"] in ("archived", "none", "expired"):
         raise AppError(409, "This member needs a running membership first.")

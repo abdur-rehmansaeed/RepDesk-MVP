@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { useGymPath, useMe } from "@/components/account";
 import { CancelDialog, ChangeCoachDialog, Changes, ReplacementButton, replacementOf, RescheduleDialog } from "@/components/schedule/changes";
-import { ActionButton, Badge, Button, Dialog, Empty, Loaded, Section, type Tone } from "@/components/ui";
+import { ActionButton, Badge, Button, Card, Dialog, Empty, Loaded, Section, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { addDays, day, dayTime, time, today, weekday } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -59,7 +59,7 @@ export function SessionItem({ session, showCoach = false, showDate = false, larg
 
   const facts = (
     <>
-      {replacement === "owed" && <p className="font-medium text-amber-900">Replacement owed until {day(session.replacement_until)}</p>}
+      {replacement === "owed" && <p className="font-medium text-warn">Replacement owed until {day(session.replacement_until)}</p>}
       {replacement === "lost" && <p className="text-muted">Replacement lost</p>}
       {session.moved_to && (
         <p className="text-muted">
@@ -73,7 +73,7 @@ export function SessionItem({ session, showCoach = false, showDate = false, larg
   // In the short list the other actions are one tap away, in the details.
   const actionsFor = (shown: "full" | "short") => (
     <div className="flex flex-wrap items-start gap-x-5 gap-y-2 empty:hidden">
-      {unmarked && role === "coach" && (
+      {unmarked && session.is_own && (
         <>
           <ActionButton action={mark("conducted")}>Mark as conducted</ActionButton>
           <ActionButton action={mark("missed")}>Mark as missed</ActionButton>
@@ -185,7 +185,7 @@ export function SessionItem({ session, showCoach = false, showDate = false, larg
     );
   }
 
-  const tint = session.conducted_at ? "bg-emerald-50" : session.missed_at ? "bg-amber-50" : "";
+  const tint = session.conducted_at ? "bg-good-soft" : session.missed_at ? "bg-warn-soft" : "";
   return (
     <li className={`flex flex-col gap-2 py-3 ${tint ? `${tint} -mx-2 px-2` : ""}`}>
       <div className="flex items-start justify-between gap-3">
@@ -214,7 +214,7 @@ export function SessionList({ list, first, ...rest }: { list: Session[]; first?:
   const shown = first && !all ? list.slice(0, first) : list;
   return (
     <>
-      <ul className="divide-y divide-line border-y border-line">
+      <ul className="divide-y divide-line">
         {shown.map((session) => (
           <SessionItem key={session.id} session={session} {...rest} />
         ))}
@@ -258,9 +258,9 @@ export function Calendar({ coachId, version, start: opensOn = "week" }: { coachI
   };
   const days = Array.from({ length: count }, (_, n) => addDays(start, n));
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <OpenSessions list={waiting.data?.filter((session) => !coachId || session.coach_id === coachId)} showCoach={!coachId} onChange={refresh} />
-      <div className="flex flex-col gap-4">
+      <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <Button look="secondary" aria-label="Earlier" onClick={() => setDate(addDays(start, -count))}>
             ‹
@@ -307,7 +307,7 @@ export function Calendar({ coachId, version, start: opensOn = "week" }: { coachI
             </div>
           )}
         </Loaded>
-      </div>
+      </Card>
     </div>
   );
 }

@@ -1,18 +1,20 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useGymPath } from "@/components/account";
 import { statusNote } from "@/components/members/status";
 import { Button, Empty, Field, Loaded, Row, Rows } from "@/components/ui";
-import { useApi } from "@/lib/hooks";
+import { useApi, useSettled } from "@/lib/hooks";
 import type { MemberList, MemberRow } from "@/lib/types";
 
-/** Finds a member by name or phone. */
-export function MemberPicker({ onPick }: { onPick: (member: MemberRow) => void }) {
+type Props = { onPick: (member: MemberRow) => void } | { button: (member: MemberRow) => ReactNode };
+
+/** Finds a member by name or phone. Each one gets a "Choose" button, or another one. */
+export function MemberPicker(props: Props) {
   const gym = useGymPath();
   const [search, setSearch] = useState("");
-  const query = useDeferredValue(search.trim());
+  const query = useSettled(search.trim());
   const members = useApi<MemberList>(query.length < 2 ? null : `${gym}/members?status=all&page=1&q=${encodeURIComponent(query)}`);
   return (
     <div>
@@ -25,7 +27,7 @@ export function MemberPicker({ onPick }: { onPick: (member: MemberRow) => void }
             ) : (
               <Rows>
                 {list.items.slice(0, 8).map((member) => (
-                  <Row key={member.id} title={member.full_name} note={statusNote(member)} end={<Button look="secondary" onClick={() => onPick(member)}>Choose</Button>} />
+                  <Row key={member.id} title={member.full_name} note={statusNote(member)} end={"button" in props ? props.button(member) : <Button look="secondary" onClick={() => props.onPick(member)}>Choose</Button>} />
                 ))}
               </Rows>
             )

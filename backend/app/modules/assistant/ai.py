@@ -10,7 +10,16 @@ import httpx2
 from app.core.config import settings
 from app.core.errors import AppError
 
+MAX_WAIT = 40  # seconds for one answer
 SIZE = 768  # must match chunks.embedding
+
+
+def time_left(until: float) -> float:
+    """Seconds left for a question. Raises when the person has waited long enough."""
+    left = until - time.monotonic()
+    if left <= 0:
+        raise AppError(504, "The assistant took too long to answer. Please ask again.")
+    return left
 
 
 class AIUnavailable(AppError):
@@ -45,14 +54,14 @@ class ChatModel(Protocol):
     def user(self, text: str) -> dict: ...
     def assistant(self, text: str) -> dict: ...
     def results(self, answers: list[tuple[Call, dict]]) -> dict: ...
-    def reply(self, rules: str, turns: list[dict], tools: list[Tool]) -> Reply: ...
+    def reply(self, rules: str, turns: list[dict], tools: list[Tool], until: float) -> Reply: ...
 
 
 class EmbeddingModel(Protocol):
     name: str
 
     def documents(self, title: str, texts: list[str]) -> list[list[float]]: ...
-    def question(self, text: str) -> list[float]: ...
+    def question(self, text: str, until: float) -> list[float]: ...
 
 
 class Gemini:
@@ -61,14 +70,16 @@ class Gemini:
         self.client = httpx2.Client(
             base_url="https://generativelanguage.googleapis.com/v1beta/models",
             headers={"x-goog-api-key": settings.ai_api_key.get_secret_value()},
-            timeout=40,
+            timeout=MAX_WAIT,
         )
 
-    def post(self, path: str, body: dict) -> dict:
-        """Busy and overloaded answers are common and short, so they are tried again."""
+    def post(self, path: str, body: dict, until: float | None = None) -> dict:
+        """Busy and overloaded answers are common and short, so they are tried again. "until" is
+        when the person asking has waited long enough, on the clock of time.monotonic()."""
         for wait in (1, 3, None):
             try:
-                response = self.client.post(path, json=body)
+                wait_for = min(MAX_WAIT, time_left(until)) if until else MAX_WAIT
+                response = self.client.post(path, json=body, timeout=wait_for)
                 if response.status_code == 200:
                     return response.json()
                 if response.status_code != 429 and response.status_code < 500:
@@ -94,7 +105,7 @@ class Gemini:
         ]
         return {"role": "user", "parts": parts}
 
-    def reply(self, rules: str, turns: list[dict], tools: list[Tool]) -> Reply:
+    def reply(self, rules: str, turns: list[dict], tools: list[Tool], until: float) -> Reply:
         declared = [
             {"name": t.name, "description": t.description, "parametersJsonSchema": t.schema}
             for t in tools
@@ -110,7 +121,7 @@ class Gemini:
         }
         if declared:
             body["tools"] = [{"functionDeclarations": declared}]
-        data = self.post(f"/{settings.ai_chat_model}:generateContent", body)
+        data = self.post(f"/{settings.ai_chat_model}:generateContent", body, until)
         content = (data.get("candidates") or [{}])[0].get("content") or {}
         parts = content.get("parts") or []
         usage = data.get("usageMetadata", {})
@@ -129,7 +140,7 @@ class Gemini:
 
     # ---------- Embeddings ----------
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
+    def embed(self, texts: list[str], until: float | None = None) -> list[list[float]]:
         model = f"models/{self.name}"
         found: list[list[float]] = []
         for start in range(0, len(texts), 50):
@@ -141,15 +152,15 @@ class Gemini:
                 }
                 for text in texts[start : start + 50]
             ]
-            data = self.post(f"/{self.name}:batchEmbedContents", {"requests": requests})
+            data = self.post(f"/{self.name}:batchEmbedContents", {"requests": requests}, until)
             found += [item["values"] for item in data["embeddings"]]
         return found
 
     def documents(self, title: str, texts: list[str]) -> list[list[float]]:
         return self.embed([f"title: {title} | text: {text}" for text in texts])
 
-    def question(self, text: str) -> list[float]:
-        return self.embed([f"task: question answering | query: {text}"])[0]
+    def question(self, text: str, until: float) -> list[float]:
+        return self.embed([f"task: question answering | query: {text}"], until)[0]
 
 
 @lru_cache

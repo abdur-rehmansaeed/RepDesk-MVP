@@ -116,6 +116,10 @@ def set_phone(auth_id: UUID, phone: str) -> None:
     admin("PUT", f"/users/{auth_id}", json={"phone": phone, "phone_confirm": True})
 
 
+def set_email(auth_id: UUID, email: str) -> None:
+    admin("PUT", f"/users/{auth_id}", json={"email": email, "email_confirm": True})
+
+
 def delete_login(auth_id: UUID) -> None:
     admin("DELETE", f"/users/{auth_id}")
 

@@ -140,7 +140,8 @@ def prepare(api) -> dict[str, str]:
     )
     ended = today() - timedelta(days=5)
     hidden = join("Kamran Hidden", 0, str(ended - timedelta(days=32)), phone="0319 7654321")
-    charge = {"kind": "personal_training", "description": "Coach", "amount": 41321}
+    charge = {"key": str(uuid4()), "kind": "personal_training", "amount": 41321}
+    charge |= {"description": "Coach"}
     api.post("owner", f"{G}/members/{hidden}/charges", charge, 201)
 
     mine = api.get("owner", f"{G}/members/{me}")

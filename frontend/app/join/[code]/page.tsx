@@ -30,7 +30,7 @@ function SignupForm({ code, page }: { code: string; page: SignupPage }) {
             <p className="text-sm text-muted">Now send the ready message, so {page.gym} can confirm on WhatsApp.</p>
             <a
               href={whatsAppLink(page.whatsapp, words)}
-              className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-4 text-sm font-semibold text-on-accent hover:bg-accent-dark"
             >
               Send on WhatsApp
             </a>

@@ -12,7 +12,7 @@ import type { CancelPreview, Coach, CoachChange, Session, SessionChange } from "
 const timeOf = (value: string) =>
   new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Karachi" });
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 function NoteField() {
   return <Field label="Note (optional)" name="note" maxLength={100} hint="Seen by the coach, the member and the gym. It cannot be edited later." />;
@@ -107,7 +107,7 @@ export function CancelDialog<T>({ path, title, one, onClose, onDone }: { path: s
   );
 }
 
-/** Owner only: everything still to come with one coach goes to another. */
+/** Everything still to come with one coach goes to another. The desk staff may do this for a coach who is not working. */
 export function ChangeCoachDialog({ member, coach, onClose, onDone }: { member: { id: string; name: string }; coach: { id: string; name: string }; onClose: () => void; onDone: () => void }) {
   const gym = useGymPath();
   const coaches = useApi<Coach[]>(`${gym}/coaches`);
@@ -213,7 +213,7 @@ export function Changes({ session, onChange }: { session: Session; onChange: () 
   return (
     <>
       {open && (
-        <div className="border-l-4 border-amber-400 pl-3">
+        <div className="border-l-4 border-warn-line pl-3">
           <p>
             <span className="font-semibold">New time asked:</span> {dayTime(open.new_starts_at)}
           </p>

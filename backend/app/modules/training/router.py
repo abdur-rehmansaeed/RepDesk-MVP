@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.core.errors import AppError
-from app.core.permissions import Anyone, Owner, Requester
+from app.core.permissions import Anyone, Member, Owner, Requester
 from app.core.tenancy import Context
 from app.core.values import Reason
 from app.modules.booking.router import refusal, settings_of, state_of
@@ -22,7 +22,7 @@ class TrainingRequest(BaseModel):
     member_name: str
     coach_id: UUID
     coach_name: str
-    status: Literal["waiting_payment", "waiting_approval", "approved", "rejected"]
+    status: Literal["waiting_payment", "waiting_approval", "approved", "rejected", "withdrawn"]
     fee_paid: bool
     fee: int | None  # amounts are empty for a coach
     paid: int | None
@@ -87,3 +87,11 @@ def reject(ctx: Owner, request_id: UUID, body: Rejection) -> None:
     find_request(ctx, request_id)
     ctx.run("select app.reject_training(:id, :reason)", id=request_id, reason=body.reason)
     ctx.audit("training_rejected", "training_request", request_id, reason=body.reason)
+
+
+@router.post("/{request_id}/withdraw", status_code=204)
+def withdraw(ctx: Member, request_id: UUID) -> None:
+    """Only the member's own request, and only while nothing is paid. Its fee is voided."""
+    find_request(ctx, request_id)
+    ctx.run("select app.withdraw_training(:id)", id=request_id)
+    ctx.audit("training_withdrawn", "training_request", request_id)

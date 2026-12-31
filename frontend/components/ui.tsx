@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import {
+  createContext,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
   type Ref,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -16,9 +18,26 @@ import {
 
 import { useAction } from "@/lib/hooks";
 
+/** Whether we are on a card or in a dialog already. A card never holds another card. */
+const InCard = createContext(false);
+
+/** Puts its content on a card, unless it is on one. "Tight" is for rows, which bring their own space. */
+export function Card({ tight, className = "", children }: { tight?: boolean; className?: string; children: ReactNode }) {
+  const inside = useContext(InCard);
+  const look = `rounded-xl border border-line bg-surface ${tight ? "px-4 py-1 sm:px-5" : "p-4 sm:p-5"}`;
+  return (
+    <div className={`min-w-0 ${inside ? "" : look} ${className}`}>
+      <InCard value={true}>{children}</InCard>
+    </div>
+  );
+}
+
+/** What the top bar shows. A page with the same title does not repeat it on screen. */
+export const TopTitle = createContext("");
+
 const LOOKS = {
-  primary: "bg-accent px-4 text-white hover:bg-accent-dark",
-  secondary: "border border-field bg-white px-4 text-ink hover:border-ink",
+  primary: "bg-accent px-4 text-on-accent hover:bg-accent-dark",
+  secondary: "border border-field bg-surface px-4 text-ink hover:border-ink",
   // The space around the words is taken back, so they line up with the text above.
   plain: "-mx-2 px-2 text-ink underline decoration-field underline-offset-4 hover:decoration-ink",
 };
@@ -53,11 +72,22 @@ export function ButtonLink({ href, look = "primary", children }: { href: string;
 
 export type Question = { title: string; text: ReactNode; yes: string; no: string };
 
+/** Tells the dialog around it that something is being saved, so it stays open until the answer is here. */
+const Saving = createContext<(saving: boolean) => void>(() => {});
+
+function useSaving(busy: boolean) {
+  const tell = useContext(Saving);
+  useEffect(() => {
+    tell(busy);
+    return () => tell(false);
+  }, [busy, tell]);
+}
+
 /** Asks before something happens. The action closes it, so a failed one leaves its error on the screen. */
 export function ConfirmDialog({ title, text, yes, no, action, onClose }: Question & { action: () => Promise<unknown>; onClose: () => void }) {
   const { busy, error, run } = useAction();
   return (
-    <Dialog title={title} onClose={onClose}>
+    <Dialog title={title} onClose={onClose} saving={busy}>
       <p>{text}</p>
       {error && (
         <div className="mt-4">
@@ -68,7 +98,7 @@ export function ConfirmDialog({ title, text, yes, no, action, onClose }: Questio
         <Button busy={busy} onClick={() => run(action)}>
           {yes}
         </Button>
-        <Button look="plain" onClick={onClose}>
+        <Button look="plain" disabled={busy} onClick={onClose}>
           {no}
         </Button>
       </div>
@@ -91,6 +121,7 @@ export function ActionButton({
   children: ReactNode;
 }) {
   const { busy, error, run } = useAction();
+  useSaving(busy);
   const [asking, setAsking] = useState(false);
   const close = () => setAsking(false);
   return (
@@ -114,7 +145,7 @@ export function ActionButton({
 }
 
 const inputClass =
-  "min-h-11 w-full rounded-md border border-field bg-white px-3 text-base disabled:bg-page disabled:text-muted";
+  "min-h-11 w-full rounded-md border border-field bg-surface px-3 text-base disabled:bg-page disabled:text-muted";
 
 function Labelled({ id, label, hint, children }: { id: string; label: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -188,6 +219,7 @@ export function Form({
   disabled?: boolean;
 }) {
   const { busy, error, run } = useAction();
+  useSaving(busy);
   return (
     <form
       className="flex flex-col gap-4"
@@ -208,7 +240,7 @@ export function Form({
           {submit}
         </Button>
         {onCancel && (
-          <Button look="plain" onClick={onCancel}>
+          <Button look="plain" disabled={busy} onClick={onCancel}>
             {cancel}
           </Button>
         )}
@@ -217,7 +249,10 @@ export function Form({
   );
 }
 
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** It cannot be closed while something in it is being saved: a new password would be lost with it. */
+export function Dialog({ title, onClose, saving, children }: { title: string; onClose: () => void; saving?: boolean; children: ReactNode }) {
+  const [inside, setInside] = useState(false);
+  const locked = saving || inside;
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const before = useRef<HTMLElement>(null);
@@ -232,8 +267,10 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     <dialog
       ref={ref}
       aria-labelledby={id}
-      onClose={onClose}
-      className="m-auto max-h-[92dvh] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto rounded-lg bg-white p-5 text-left text-base font-normal whitespace-normal text-ink sm:p-6"
+      onCancel={(event) => locked && event.preventDefault()}
+      // Browsers let a second Escape through, so it opens again.
+      onClose={() => (locked ? ref.current?.showModal() : onClose())}
+      className="m-auto max-h-[92dvh] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl bg-surface p-5 text-left text-base font-normal whitespace-normal text-ink sm:p-6"
     >
       <div className="mb-4 flex items-start justify-between gap-4">
         <h2 id={id} className="min-w-0 text-lg leading-snug font-semibold text-balance break-words">
@@ -242,24 +279,28 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
         <button
           type="button"
           aria-label="Close"
+          disabled={locked}
           onClick={() => ref.current?.close()}
-          className="-mt-2.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md text-2xl leading-none text-muted hover:bg-page"
+          className="-mt-2.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md text-2xl leading-none text-muted hover:bg-page disabled:opacity-40"
         >
           ×
         </button>
       </div>
-      {children}
+      <Saving value={setInside}>
+        <InCard value={true}>{children}</InCard>
+      </Saving>
     </dialog>
   );
 }
 
 export function Page({ title, note, actions, children }: { title: string; note?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  const shown = useContext(TopTitle) === title;
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+      <header className={`flex flex-wrap items-center justify-between gap-3 ${shown && !note && !actions ? "sr-only" : ""}`}>
         <div className="min-w-0">
-          <h1 className="text-[1.625rem] leading-tight font-semibold break-words">{title}</h1>
-          {note && <p className="mt-1 text-sm text-muted">{note}</p>}
+          <h1 className={shown ? "sr-only" : "text-[1.625rem] leading-tight font-semibold break-words"}>{title}</h1>
+          {note && <p className="mt-1 text-sm break-words text-muted">{note}</p>}
         </div>
         {actions && <div className="no-print flex flex-wrap items-center gap-2">{actions}</div>}
       </header>
@@ -268,35 +309,36 @@ export function Page({ title, note, actions, children }: { title: string; note?:
   );
 }
 
-/** A part of a page. It lies on the page, without a box. */
+/** A part of a page, on its own card. Inside another section it is only a heading with content. */
 export function Section({ title, note, actions, sub, children }: { title?: string; note?: ReactNode; actions?: ReactNode; sub?: boolean; children: ReactNode }) {
   const Heading = sub ? "h3" : "h2";
   return (
     <section className="min-w-0">
-      {(title || actions) && (
-        <div className="mb-2 flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          {title && (
-            <Heading className={`flex flex-wrap items-baseline gap-x-2 font-semibold ${sub ? "text-base" : "text-lg"}`}>
-              {title}
-              {note && <span className="font-sans text-sm font-normal text-muted">{note}</span>}
-            </Heading>
-          )}
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-        </div>
-      )}
-      {children}
+      <Card>
+        {(title || actions) && (
+          <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 ${actions ? "mb-2 min-h-11" : "mb-3"}`}>
+            {title && (
+              <Heading className={`flex min-w-0 flex-wrap items-baseline gap-x-2 font-semibold wrap-anywhere ${sub ? "text-base" : "text-lg"}`}>
+                {title}
+                {note && <span className="font-sans text-sm font-normal text-muted">{note}</span>}
+              </Heading>
+            )}
+            {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          </div>
+        )}
+        {children}
+      </Card>
     </section>
   );
 }
 
-/** Only for something that needs action. Never inside another box. */
-export function Box({ children }: { children: ReactNode }) {
-  return <div className="rounded-md border border-field bg-white px-4 py-1">{children}</div>;
-}
-
 /** Rows that work at phone width: a title and note on the left, a value on the right. */
 export function Rows({ children }: { children: ReactNode }) {
-  return <ul className="divide-y divide-line border-y border-line">{children}</ul>;
+  return (
+    <Card tight>
+      <ul className="divide-y divide-line">{children}</ul>
+    </Card>
+  );
 }
 
 export function Row({
@@ -319,7 +361,7 @@ export function Row({
     <>
       <span className="min-w-0 flex-1">
         <span className="block font-semibold break-words">{title}</span>
-        {note && <span className="block text-sm text-muted">{note}</span>}
+        {note && <span className="block text-sm break-words text-muted">{note}</span>}
       </span>
       {end && <span className="shrink-0 text-right tabular-nums">{end}</span>}
     </>
@@ -340,11 +382,11 @@ export function Row({
 }
 
 const TONES = {
-  good: "bg-emerald-50 text-emerald-800 ring-emerald-300",
-  warn: "bg-amber-50 text-amber-900 ring-amber-300",
-  bad: "bg-red-50 text-red-800 ring-red-300",
-  info: "bg-white text-ink ring-field",
-  quiet: "bg-white text-muted ring-line",
+  good: "bg-good-soft text-good ring-good-line",
+  warn: "bg-warn-soft text-warn ring-warn-line",
+  bad: "bg-bad-soft text-bad ring-bad-line",
+  info: "bg-surface text-ink ring-field",
+  quiet: "bg-surface text-muted ring-line",
 };
 export type Tone = keyof typeof TONES;
 
@@ -372,10 +414,14 @@ export function ErrorNote({ children }: { children: ReactNode }) {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="border-y border-line py-4 text-sm text-muted">{children}</p>;
+  return (
+    <Card>
+      <p className="py-1 text-sm text-muted">{children}</p>
+    </Card>
+  );
 }
 
-/** Shows loading and errors, then the data. */
+/** Shows loading and errors, then the data. If loading again fails, the data stays, with a note. */
 export function Loaded<T>({
   from,
   children,
@@ -383,7 +429,23 @@ export function Loaded<T>({
   from: { data?: T; error?: Error; reload: () => void };
   children: (data: T) => ReactNode;
 }) {
-  if (from.data !== undefined) return children(from.data);
+  if (from.data !== undefined) {
+    return (
+      <>
+        {from.error && (
+          <Notice tone="warn">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>This may be out of date. {from.error.message}</span>
+              <Button look="secondary" onClick={from.reload}>
+                Try again
+              </Button>
+            </div>
+          </Notice>
+        )}
+        {children(from.data)}
+      </>
+    );
+  }
   if (from.error) {
     return (
       <div className="flex flex-col items-start gap-3">
@@ -428,15 +490,15 @@ export function TempPassword({ name, login, password }: { name: string; login: s
 /** Every tab is always in sight: on phones they go on to a second line. */
 export function Tabs({ items, value, onChange }: { items: { value: string; label: string }[]; value: string; onChange: (value: string) => void }) {
   return (
-    <div className="no-print flex flex-wrap gap-x-5">
+    <div className="no-print flex flex-wrap gap-1.5">
       {items.map((item) => (
         <button
           key={item.value}
           type="button"
           aria-pressed={item.value === value}
           onClick={() => onChange(item.value)}
-          className={`min-h-11 border-b-2 text-sm font-semibold whitespace-nowrap ${
-            item.value === value ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"
+          className={`min-h-11 rounded-md px-3 text-sm font-semibold whitespace-nowrap ${
+            item.value === value ? "bg-accent text-on-accent" : "text-muted hover:bg-ink/5 hover:text-ink"
           }`}
         >
           {item.label}

@@ -36,8 +36,8 @@ export async function fitsPhone(page: Page) {
 }
 
 /**
- * Signs in as the superadmin with an authenticator made for this test, and returns how to remove it.
- * Skips the test if the superadmin already set up a real one.
+ * Signs in as the superadmin. If a code is asked for, makes an authenticator for this test and returns how to
+ * remove it. Skips the test if the superadmin already set up a real one.
  */
 export async function signInAsSuperadmin(page: Page): Promise<() => Promise<void>> {
   let factor = "";
@@ -50,7 +50,14 @@ export async function signInAsSuperadmin(page: Page): Promise<() => Promise<void
     }
   });
   await signIn(page, "superadmin@example.com");
-  await page.waitForURL("**/login/code");
+  await page.waitForURL(/\/login\/code|\/admin\/gyms/);
+  if (page.url().endsWith("/admin/gyms")) {
+    // The step is off (SUPERADMIN_MFA=false), so the code page must also lead straight on.
+    await page.goto("/login/code");
+    await page.waitForURL("**/admin/gyms");
+    expect(factor, "no authenticator was made").toBe("");
+    return async () => {};
+  }
   await expect(page.getByLabel("6-digit code")).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
   const secret = page.getByTestId("mfa-secret");

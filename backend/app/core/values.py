@@ -2,6 +2,7 @@
 
 import calendar
 import re
+import unicodedata
 from datetime import date, datetime, time, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -21,6 +22,8 @@ Rupees = Annotated[int, Field(ge=0, le=10_000_000)]
 def normalise_phone(value: str) -> str | None:
     """A Pakistani mobile number as +923XXXXXXXXX, or None."""
     digits = re.sub(r"[\s\-().]", "", str(value))
+    # Urdu and other keyboards have digits of their own.
+    digits = "".join(str(unicodedata.decimal(char, char)) for char in digits)
     match = re.fullmatch(r"(?:\+?92|0092|0)?(3\d{9})", digits)
     return f"+92{match[1]}" if match else None
 
@@ -49,6 +52,19 @@ def now() -> datetime:
 
 def today() -> date:
     return now().date()
+
+
+def check_joined(value: date) -> date:
+    if not date(1950, 1, 1) <= value <= today() + timedelta(days=366):
+        raise ValueError("The join date must be after 1950 and at most a year from now.")
+    return value
+
+
+Joined = Annotated[date, AfterValidator(check_joined)]
+
+
+def show_time(value: time) -> str:
+    return f"{value:%I:%M %p}".lstrip("0").lower()
 
 
 def at(day: date, clock: time) -> datetime:

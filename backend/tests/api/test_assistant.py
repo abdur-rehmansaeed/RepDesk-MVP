@@ -9,6 +9,7 @@ from sqlalchemy import text
 from app.core import limits
 from app.core.errors import AppError
 from app.modules.assistant import ai, knowledge, tools
+from app.modules.assistant import router as assistant
 from app.worker import documents
 from tests.seed import GYM_A, GYM_B, SLUG_A, SLUG_B, seed_id
 
@@ -21,13 +22,13 @@ class FakeModel(ai.Gemini):
     def __init__(self):
         self.name, self.calls, self.seen, self.offered = "fake", [], [], []
 
-    def reply(self, rules, turns, tools):
+    def reply(self, rules, turns, tools, until):
         self.rules, self.offered = rules, [tool.name for tool in tools]
         self.seen.append(turns)
         calls, self.calls = self.calls, []
         return ai.Reply("The answer", 100, 20, calls, {"role": "model", "parts": []})
 
-    def embed(self, texts):
+    def embed(self, texts, until=None):
         return [[float("towel" in t.lower()), 0.1] + [0.0] * 766 for t in texts]
 
 
@@ -225,3 +226,65 @@ def test_large_bodies_are_refused_before_anything_else(api):
     big = b"x" * (12 * 1024 * 1024)
     json = {"Content-Type": "application/json"}
     assert api.client.post("/auth/sign-in", content=big, headers=json).status_code == 413
+
+
+def test_no_connection_waits_for_the_ai(api, model, monkeypatch):
+    """Every call to the AI must happen while no step has the database open."""
+    from app.core import tenancy
+
+    opened, during = [0], []
+    real = tenancy.open_context
+
+    @contextmanager
+    def counted(*args, **kwargs):
+        opened[0] += 1
+        try:
+            with real(*args, **kwargs) as ctx:
+                yield ctx
+        finally:
+            opened[0] -= 1
+
+    monkeypatch.setattr(tenancy, "open_context", counted)
+    for name in ("reply", "embed"):
+        inner = getattr(model, name)
+
+        def seen(*args, inner=inner, **kwargs):
+            during.append(opened[0])
+            return inner(*args, **kwargs)
+
+        monkeypatch.setattr(model, name, seen)
+    [found] = ask(api, model, "member", ("search_gym_info", {"question": "towel"}))
+    assert "result" in found
+    assert during == [0, 0, 0]  # the question, the search, the answer
+
+
+def test_a_question_has_a_time_limit(api, model, monkeypatch):
+    monkeypatch.setattr(assistant, "SECONDS", 0)
+    monkeypatch.setattr(model, "reply", lambda *args: ai.time_left(args[-1]))
+    slow = ask(api, model, "member", expect=504)
+    assert "took too long" in slow["message"]
+    # The real client never waits longer than what is left.
+    waits = []
+
+    class Slow:
+        def post(self, path, json, timeout):
+            waits.append(timeout)
+            raise ai.httpx2.ReadTimeout("slow")
+
+    gemini = ai.Gemini.__new__(ai.Gemini)
+    gemini.client = Slow()
+    monkeypatch.setattr(ai.time, "sleep", lambda seconds: None)
+    with pytest.raises(AppError):
+        gemini.post("/x", {}, ai.time.monotonic() + 5)
+    assert waits and max(waits) <= 5
+
+
+def test_a_new_chat_is_still_there_after_a_reload(api, model):
+    first = ask(api, model, "member")["thread_id"]
+    new = api.post("member", f"{A}/chat/new")["thread_id"]
+    assert new != first
+    assert api.get("member", f"{A}/chat") == {"thread_id": new, "messages": []}
+    assert api.post("member", f"{A}/chat/new")["thread_id"] == new  # an empty one is used again
+    ask(api, model, "member", thread_id=new)
+    assert len(api.get("member", f"{A}/chat")["messages"]) == 2
+    ask(api, model, "owner", thread_id=new, expect=404)

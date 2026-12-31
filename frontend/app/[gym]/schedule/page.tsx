@@ -6,11 +6,12 @@ import { useGymPath } from "@/components/account";
 import { Booking, Bookings } from "@/components/schedule/booking";
 import { Calendar } from "@/components/schedule/calendar";
 import { CoachHours } from "@/components/schedule/hours";
+import { LeftMembers } from "@/components/schedule/left";
 import { MemberPicker } from "@/components/schedule/member-picker";
 import { AllRequests } from "@/components/schedule/requests";
 import { ActionButton, Button, Section, Dialog, Empty, Field, Form, Loaded, Notice, Page, Row, Rows, Select, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
-import { addDays, clock, day, today } from "@/lib/format";
+import { addDays, clock, day, phone, today } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { Assignment, Coach, GymSettings, MemberRow, Series } from "@/lib/types";
 
@@ -153,6 +154,7 @@ export default function SchedulePage() {
           const working = all.filter((coach) => coach.is_active);
           if (working.length === 0) return <Empty>Add coaches in Settings to use the schedule.</Empty>;
           const chosen = coachId || (tab === "hours" ? working[0].id : "");
+          const number = working.find((coach) => coach.id === chosen)?.contact_phone;
           return (
             <>
               {(tab === "calendar" || tab === "hours") && (
@@ -165,8 +167,23 @@ export default function SchedulePage() {
                       </option>
                     ))}
                   </Select>
+                  {chosen && (
+                    <p className="mt-2 text-sm text-muted">
+                      {number ? (
+                        <>
+                          Contact number:{" "}
+                          <a href={`tel:${number}`} className="font-semibold text-ink underline">
+                            {phone(number)}
+                          </a>
+                        </>
+                      ) : (
+                        "This coach has not saved a contact number."
+                      )}
+                    </p>
+                  )}
                 </div>
               )}
+              {tab === "calendar" && <LeftMembers onChange={refresh} />}
               {tab === "calendar" && <Calendar coachId={chosen || undefined} version={version} />}
               {tab === "bookings" && <AllBookings version={version} onChange={refresh} />}
               {tab === "requests" && <AllRequests />}

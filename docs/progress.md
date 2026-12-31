@@ -20,6 +20,7 @@ Data API off, authenticator codes, and both keys.
 | 12 Dashboards | Done |
 | 13 Assistant | Done |
 | 14 Hardening | Done except what was decided for later |
+| Task 20 | Edge case fixes, check-in and owner analytics. Checklist: `reports/20-progress.md` |
 
 **Next:** the user tests on localhost and commits. The reports of Tasks 01 to 15
 were removed in Task 16; the written ones are still in the Git history.
@@ -30,7 +31,7 @@ were removed in Task 16; the written ones are still in the Git history.
 - Browser tests use Playwright's own browser, at 375 px width.
 - API tests run real requests against the development database in one transaction that is rolled back.
 
-- A gym's first invoice is for the month after it was created.
+- A gym's first invoice is for the month after it was created. (Since Task 20 invoices are created by hand.)
 - Browser tests use a lasting gym named "Test Browser", made by `scripts/create_test_accounts.py`.
 - Early versions of the access test missed the endpoints inside included routers, so Stages 2 and 3 were
   covered less than reported. It now compares itself with the API's own list. All endpoints pass.

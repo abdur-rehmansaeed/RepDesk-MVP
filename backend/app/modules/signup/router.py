@@ -1,14 +1,15 @@
 """A visitor signs up from the poster. Nothing exists until staff take the cash and approve."""
 
 from datetime import date, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.core import db, limits
+from app.core.config import settings
 from app.core.errors import AppError
 from app.core.permissions import Desk
 from app.core.values import Name, Phone, Reason, Rupees, today
@@ -18,8 +19,6 @@ from app.modules.members.router import add_login, add_member
 from app.modules.whatsapp import messages
 
 router = APIRouter(tags=["signup"])
-
-Code = Annotated[str, Path(pattern="^[a-z0-9-]{6,40}$")]
 
 
 class PublicPlan(BaseModel):
@@ -50,7 +49,7 @@ class Signup(BaseModel):
 
 
 class Poster(BaseModel):
-    code: str
+    link: str
     whatsapp: str | None
 
 
@@ -65,6 +64,7 @@ class SignupRequest(BaseModel):
     full_name: str
     phone: str
     plan_name: str
+    plan_archived: bool
     fee: int
     admission_fee: int
     quoted_fee: int
@@ -77,6 +77,8 @@ class SignupRequest(BaseModel):
 class Approval(BaseModel):
     # new: also gets a login. family: shares a number that already has a login. renew: is a member.
     kind: Literal["new", "family", "renew"]
+    created_at: datetime  # of the request the desk saw: the visitor may have sent a newer one
+    plan_id: UUID | None = None  # another plan, when the requested one is archived
     member_id: UUID | None = None
     amount_received: Rupees
     discount: Rupees = 0
@@ -94,16 +96,16 @@ class Rejection(BaseModel):
 
 
 @router.get("/public/signup/{code}")
-def signup_page(code: Code) -> SignupPage:
+def signup_page(code: str) -> SignupPage:
     with db.begin() as conn:
         page = conn.execute(text("select app.signup_page(:code)"), {"code": code}).scalar()
     if not page:
-        raise AppError(404, "This signup page is not open. Please ask at the desk.")
+        raise AppError(404, "This link does not work. Please ask at the desk.")
     return page
 
 
 @router.post("/public/signup/{code}", status_code=204)
-def sign_up(code: Code, body: Signup, request: Request) -> None:
+def sign_up(code: str, body: Signup, request: Request) -> None:
     if not today() <= body.starts_on <= today() + timedelta(days=30):
         raise AppError(422, "Choose a start date within the next 30 days.")
     if not limits.hit(
@@ -128,10 +130,14 @@ def sign_up(code: Code, body: Signup, request: Request) -> None:
 
 @router.get("/gyms/{slug}/poster")
 def read_poster(ctx: Desk) -> Poster:
-    return ctx.one(
+    found = ctx.one(
         "select code, app.whatsapp_number(:gym) as whatsapp from signup_links"
         " where gym_id = :gym and is_active order by created_at desc limit 1",
         "This gym has no signup page.",
+    )
+    # The public address, not the one this page was opened with.
+    return Poster(
+        link=f"{settings.web_url.rstrip('/')}/join/{found['code']}", whatsapp=found["whatsapp"]
     )
 
 
@@ -140,6 +146,7 @@ def list_signups(ctx: Desk) -> list[SignupRequest]:
     """Requests waiting for approval, oldest first, with members who already use the number."""
     return ctx.all(
         "select r.*, p.name as plan_name, p.fee, p.admission_fee,"
+        " p.archived_at is not null as plan_archived,"
         " (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'full_name', m.full_name,"
         "     'status', m.status) order by m.full_name), '[]') from member_overview m"
         "   where m.gym_id = r.gym_id and m.phone = r.phone and m.archived_at is null)"
@@ -157,8 +164,16 @@ def approve(ctx: Desk, request_id: UUID, body: Approval) -> Approved:
         "select * from signup_requests where gym_id = :gym and id = :id for update",
         id=request_id,
     )
+    if request["status"] == "approved":
+        raise AppError(
+            409,
+            "This request is already approved. If no password was shown, open the member and"
+            " use Reset password.",
+        )
     if request["status"] != "pending" or request["expires_at"] < ctx.value("select now()"):
-        raise AppError(409, "This request was already approved, rejected or has expired.")
+        raise AppError(409, "This request was rejected or has expired.")
+    if request["created_at"] != body.created_at:
+        raise AppError(409, "The visitor has just changed this request. Close it and look again.")
     phone = request["phone"]
     login = None
     if body.kind == "renew":
@@ -184,7 +199,7 @@ def approve(ctx: Desk, request_id: UUID, body: Approval) -> Approved:
         ctx,
         request_id,
         member_id,
-        request["plan_id"],
+        body.plan_id or request["plan_id"],
         None if body.kind == "renew" else joined_on,
         with_admission=body.kind != "renew",
         discount=body.discount,

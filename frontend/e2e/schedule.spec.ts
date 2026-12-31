@@ -162,6 +162,7 @@ test("a coach marks an ended session as conducted, without a popup, and sees any
     moved_to: null as string | null,
     replaces: null as string | null,
     reschedule_until: null as string | null,
+    is_own: true,
     replacement: null,
     replacement_until: null,
     changes: [],
@@ -193,7 +194,7 @@ test("a coach marks an ended session as conducted, without a popup, and sees any
   await item.getByRole("button", { name: "Mark as conducted" }).click();
   await expect(item.getByText("Conducted", { exact: true })).toBeVisible();
   await expect(item.getByText(WHEN)).toBeVisible();
-  await expect(item).toHaveClass(/bg-emerald-50/);
+  await expect(item).toHaveClass(/bg-good-soft/);
   await expect(page.getByRole("button", { name: "Mark as conducted" })).toHaveCount(0);
   expect(popups).toBe(0);
   await fitsPhone(page);
@@ -313,6 +314,42 @@ test("training needs payment and the owner's approval before anyone can book it"
   await expect(row(page)).toHaveCount(0);
 });
 
+test("a member withdraws a request they have not paid", async ({ page }) => {
+  // Simulated answers. The API tests use the real rules.
+  const request = {
+    id: "r",
+    member_id: "m",
+    member_name: "Test Member",
+    coach_id: "c",
+    coach_name: "Other Coach",
+    status: "waiting_payment",
+    fee_paid: false,
+    fee: 6000,
+    paid: 0,
+    starts_on: null,
+    ends_on: null,
+    reject_reason: null,
+    requested_at: "2026-12-30T10:00:00Z",
+    decided_at: null as string | null,
+  };
+  await page.route("**/training-requests", (route) => route.fulfill({ json: [request] }));
+  await page.route("**/training-requests/r/withdraw", (route) => {
+    Object.assign(request, { status: "withdrawn", fee: null, paid: null, decided_at: "2026-12-30T11:00:00Z" });
+    return route.fulfill({ status: 204 });
+  });
+  await signIn(page, "0300 0000003");
+  await page.waitForURL("**/me");
+  await page.goto(`${GYM}/book`);
+  const row = page.getByRole("listitem").filter({ hasText: "Other Coach" });
+  await row.getByRole("button", { name: "Withdraw request" }).click();
+  await expect(page.getByRole("dialog")).toContainText("The fee of Rs 6,000 is taken off your dues.");
+  await fitsPhone(page);
+  await page.getByRole("dialog").getByRole("button", { name: "Withdraw request" }).click();
+  await expect(row.getByText("Withdrawn", { exact: true })).toBeVisible();
+  await expect(row.getByRole("button")).toHaveCount(0);
+  await fitsPhone(page);
+});
+
 // Replies are simulated, because a session that has ended cannot be booked. The API tests use the real rules.
 for (const [role, login, home] of [
   ["coach", "coach@test.example.com", "/coach/schedule"],
@@ -341,6 +378,7 @@ for (const [role, login, home] of [
       moved_to: null as string | null,
       replaces: null as string | null,
       reschedule_until: (role === "member" ? date : null) as string | null,
+      is_own: role === "coach",
       replacement: null,
       replacement_until: null,
       changes: [] as object[],
@@ -369,7 +407,7 @@ for (const [role, login, home] of [
     if (role === "coach") await item.getByRole("button", { name: "Mark as missed" }).click();
     await expect(item.getByText("Missed", { exact: true })).toBeVisible();
     await expect(item.getByText(WHEN)).toBeVisible();
-    await expect(item).toHaveClass(/bg-amber-50/);
+    await expect(item).toHaveClass(/bg-warn-soft/);
     await expect(item.getByRole("button", { name: /^Mark as/ })).toHaveCount(0);
     await fitsPhone(page);
     await item.getByRole("button", { name: "Reschedule" }).click();

@@ -6,7 +6,7 @@ import { History } from "@/components/members/history";
 import { Summary } from "@/components/members/summary";
 import { MemberTable } from "@/components/members/table";
 import { Button, Loaded, Notice } from "@/components/ui";
-import { useApi } from "@/lib/hooks";
+import { useApi, useSettled } from "@/lib/hooks";
 import type { GymDetail, MemberProfile } from "@/lib/types";
 
 function OneMember({ path }: { path: string }) {
@@ -28,6 +28,7 @@ function OneMember({ path }: { path: string }) {
 export function SupportMembers({ gym }: { gym: GymDetail }) {
   const [open, setOpen] = useState<string>();
   const [search, setSearch] = useState("");
+  const query = useSettled(search.trim());
   const path = `/admin/gyms/${gym.id}/members`;
   if (!gym.support_until) return <Notice>Open support access on the Overview tab first.</Notice>;
   if (open) {
@@ -50,9 +51,9 @@ export function SupportMembers({ gym }: { gym: GymDetail }) {
         placeholder="Search by name or phone"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        className="min-h-11 rounded-md border border-field bg-white px-3 text-base"
+        className="min-h-11 rounded-md border border-field bg-surface px-3 text-base"
       />
-      <MemberTable key={search} path={`${path}?q=${encodeURIComponent(search.trim())}`} onOpen={setOpen} />
+      <MemberTable key={query} path={`${path}?q=${encodeURIComponent(query)}`} onOpen={setOpen} />
     </>
   );
 }

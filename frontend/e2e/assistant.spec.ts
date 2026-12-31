@@ -43,6 +43,13 @@ test("owner adds information, and a member gets it from the assistant", async ({
   await expect(phone.getByTestId("assistant").last()).toContainText(String(price), { timeout: 60_000 });
   await fitsPhone(phone);
 
+  // A new chat is saved, so the old one does not come back.
+  await phone.getByRole("button", { name: "New chat" }).click();
+  await expect(phone.getByTestId("assistant")).toHaveCount(0);
+  await phone.reload();
+  await expect(phone.getByText("Ask in English or Roman Urdu.")).toBeVisible();
+  await expect(phone.getByTestId("assistant")).toHaveCount(0);
+
   await row.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete information" }).click();
   await expect(row).toHaveCount(0);

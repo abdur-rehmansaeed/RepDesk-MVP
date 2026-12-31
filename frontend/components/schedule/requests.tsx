@@ -16,12 +16,16 @@ const STATUS: Record<TrainingRequest["status"], { label: string; tone: Tone }> =
   waiting_approval: { label: "Waiting for approval", tone: "info" },
   approved: { label: "Approved", tone: "good" },
   rejected: { label: "Rejected", tone: "bad" },
+  withdrawn: { label: "Withdrawn", tone: "quiet" },
 };
+
+/** Still waiting for payment or the owner. */
+const isOpen = (request: TrainingRequest) => request.status === "waiting_payment" || request.status === "waiting_approval";
 
 function note(request: TrainingRequest): string {
   const parts = [];
   if (request.requested_at) parts.push(`Requested ${dayTime(request.requested_at)}`);
-  if (request.decided_at) parts.push(`${request.starts_on ? "Approved" : "Rejected"} ${dayTime(request.decided_at)}`);
+  if (request.decided_at) parts.push(`${request.starts_on ? "Approved" : STATUS[request.status].label} ${dayTime(request.decided_at)}`);
   if (request.starts_on) parts.push(`${day(request.starts_on)} to ${day(request.ends_on)}`);
   if (request.fee) parts.push(`${rupees(request.paid ?? 0)} of ${rupees(request.fee)} paid`);
   if (request.reject_reason) parts.push(`reason: ${request.reject_reason}`);
@@ -61,7 +65,7 @@ export function RequestList({ list, onChange }: { list: TrainingRequest[]; onCha
       <Rows>
         {list.map((request) => {
           const who = { member: request.coach_name, coach: request.member_name }[role as string] ?? `${request.member_name} with ${request.coach_name}`;
-          const open = !request.starts_on && request.status !== "rejected";
+          const open = isOpen(request) && !request.starts_on;
           const running = request.starts_on && request.ends_on! >= today();
           const canApprove = request.status === "waiting_approval" || (request.status === "rejected" && request.fee_paid);
           return (
@@ -89,6 +93,23 @@ export function RequestList({ list, onChange }: { list: TrainingRequest[]; onCha
                     </Button>
                   )}
                 </>
+              )}
+              {role === "member" && open && !request.paid && (
+                <ActionButton
+                  look="plain"
+                  confirm={{
+                    title: `Withdraw your request for ${request.coach_name}?`,
+                    text: request.fee ? `The fee of ${rupees(request.fee)} is taken off your dues. You can ask again later.` : "You can ask again later.",
+                    yes: "Withdraw request",
+                    no: "Keep request",
+                  }}
+                  action={async () => {
+                    await api(`${gym}/training-requests/${request.id}/withdraw`, { method: "POST" });
+                    onChange();
+                  }}
+                >
+                  Withdraw request
+                </ActionButton>
               )}
             </Row>
           );
@@ -126,7 +147,7 @@ function refusal(requests: TrainingRequest[], coach: Coach): string | undefined 
   if (until && today() < addDays(until, -6)) {
     return `Training with ${coach.display_name} is approved until ${day(until)}. The next month can be requested from ${day(addDays(until, -6))}.`;
   }
-  if (theirs.some((request) => !request.starts_on && request.status !== "rejected")) return `There is already an open request for ${coach.display_name}.`;
+  if (theirs.some((request) => isOpen(request) && !request.starts_on)) return `There is already an open request for ${coach.display_name}.`;
   if (theirs.some((request) => request.status === "rejected" && request.paid)) return `The owner can still approve the earlier request for ${coach.display_name}.`;
 }
 

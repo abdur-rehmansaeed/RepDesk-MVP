@@ -7,12 +7,15 @@ from app.core.values import normalise_phone
 
 PAGE = 50
 
-# "owing" is not a status, but it is a list people open.
+# Not all of these are a status, but each is a list people open.
 FILTERS = {
     "all": "status <> 'archived'",
+    # Their membership is running, as in the superadmin's count.
+    "active": "status in ('active', 'expiring', 'frozen')",
     "owing": "status <> 'archived' and balance > 0",
     "overdue": "status <> 'archived' and overdue > 0",
     "archived": "status = 'archived'",
+    "leftowing": "status = 'archived' and balance > 0",
 }
 
 
@@ -54,6 +57,9 @@ def profile(ctx: Context, member_id: UUID) -> dict:
     history = ctx.one(
         """
         select
+          (select updated_at from members where gym_id = :gym and id = :id) as updated_at,
+          (select count(*) from sessions where gym_id = :gym and member_id = :id
+            and status = 'booked' and starts_at > now()) as coming_sessions,
           (select coalesce(jsonb_agg(to_jsonb(x) order by x.starts_on desc), '[]') from (
             select ms.id, ms.starts_on, ms.expires_on, ms.agreed_fee, ms.cancelled_at,
               ms.cancel_reason, p.name as plan_name
@@ -62,7 +68,8 @@ def profile(ctx: Context, member_id: UUID) -> dict:
           (select coalesce(jsonb_agg(to_jsonb(x) order by x.starts_on desc), '[]') from (
             select f.id, f.membership_id, f.starts_on, f.ends_on, f.reason
             from freezes f join memberships ms on ms.gym_id = f.gym_id and ms.id = f.membership_id
-            where f.gym_id = :gym and ms.member_id = :id and f.cancelled_at is null) x) as freezes,
+            where f.gym_id = :gym and ms.member_id = :id and f.cancelled_at is null
+              and ms.cancelled_at is null) x) as freezes,
           (select coalesce(jsonb_agg(to_jsonb(x) order by x.due_on desc, x.created_at desc), '[]')
             from (
             select c.id, c.kind, c.description, c.amount, c.discount_amount, c.discount_reason,

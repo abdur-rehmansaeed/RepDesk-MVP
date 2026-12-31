@@ -21,7 +21,7 @@ function Copy({ label, value }: { label: string; value: string }) {
     <div>
       <p className="text-sm text-muted">{label}</p>
       <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 rounded bg-white px-2 py-1.5 text-sm break-all">{value}</code>
+        <code className="min-w-0 flex-1 rounded bg-page px-2 py-1.5 text-sm break-all">{value}</code>
         <Button look="plain" onClick={() => navigator.clipboard.writeText(value)}>
           Copy
         </Button>
@@ -78,7 +78,7 @@ export function WhatsApp({ gym }: { gym: GymDetail }) {
                 </Notice>
               )
             )}
-            <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+            <div className="grid items-start gap-6 lg:grid-cols-2">
               <Section title="Step 1: Meta app" actions={data.app_id && <Badge tone="good">Saved</Badge>}>
                 <Form submit="Save app" onSave={async (values) => {
                   await api(`${path}/app`, { method: "PUT", body: values });

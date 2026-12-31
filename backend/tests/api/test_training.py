@@ -284,3 +284,41 @@ def test_moving_and_cancelling_inside_the_approved_month(api):
     assert api.post("staff", f"{G}/bookings/{made}/cancel")["fee_cancelled"] is None
     assert sessions(api, coach=coach) == []
     book(api, "staff", **slot(coach, member, key=str(uuid4())))  # the month is still paid for
+
+
+def test_a_member_withdraws_an_unpaid_request(api):
+    member = own_client(api)
+    me, before = login_of(api, member), balance(api, member)
+    second = make_coach(api)
+    made = request(api, COACH, member, me)["id"]
+    # One open request for each coach.
+    assert "already an open request" in request(api, COACH, member, me, 409)["message"]
+    other = request(api, second, member, me)["id"]
+    assert balance(api, member) > before
+    for person in ("owner", "staff", "coach"):
+        api.post(person, f"{R}/{made}/withdraw", expect=403)
+    api.post("member", f"{R}/{made}/withdraw", expect=404)  # another member
+    api.post(me, f"{R}/{made}/withdraw", expect=204)
+    api.post(me, f"{R}/{other}/withdraw", expect=204)
+    assert balance(api, member) == before
+    assert seen(api, me, made)["status"] == seen(api, "owner", made)["status"] == "withdrawn"
+    # The record and its fee stay in the history.
+    charges = api.get("staff", f"{G}/members/{member}")["charges"]
+    voided = [c for c in charges if c["void_reason"] == "Training request withdrawn"]
+    assert len(voided) == 2
+    api.post(me, f"{R}/{made}/withdraw", expect=409)
+    assert "withdrawn" in api.post("owner", f"{R}/{made}/approve", expect=409)["message"]
+    api.post("owner", f"{R}/{made}/reject", {"reason": "Too late"}, 409)
+    # They can ask again. With money on it, the desk has to help.
+    again = request(api, COACH, member, me)["id"]
+    pay(api, member, before + 1)
+    assert "at the desk" in api.post(me, f"{R}/{again}/withdraw", expect=409)["message"]
+    assert seen(api, me, again)["status"] == "waiting_payment"
+
+
+def test_a_free_request_that_was_withdrawn_cannot_be_approved(api):
+    member, coach = own_client(api), make_coach(api, fee=0)
+    me = login_of(api, member)
+    made = request(api, coach, member, me)["id"]
+    api.post(me, f"{R}/{made}/withdraw", expect=204)
+    api.post("owner", f"{R}/{made}/approve", expect=409)

@@ -7,6 +7,7 @@ import pytest
 from app.core.values import at, last_day, today
 from app.modules.booking import router as booking
 from tests.api.test_booking import (
+    WEEK,
     G,
     approve,
     balance,
@@ -176,3 +177,40 @@ def test_frozen_days_and_a_voided_payment(api):
     pay(api, member, balance(api, member))
     assert not api.post("coach", move, free)["applied"]
     answer(api, "staff", session)  # the member has no login
+
+
+@pytest.mark.parametrize("who", ["owner", "staff"])
+def test_an_owner_or_staff_member_who_coaches_finishes_their_sessions(api, who):
+    user = api.get(who, "/auth/me")["user_id"]
+    profile = {"user_id": user, "display_name": "Test Desk Coach", "coach_type": "both"}
+    own = api.post("owner", f"{G}/coaches", profile, 201)["id"]
+    hours = {"hours": [{"weekday": d, "start_time": "09:00", "end_time": "17:00"} for d in WEEK]}
+    api.put(who, f"{G}/coaches/{own}/week", hours, 204)
+    member = make_member(api)
+    approve(api, own, member)
+    me = login_of(api, member)
+    book(api, "staff", **slot(own, member))
+
+    def add(ago) -> str:
+        api.as_user("staff")
+        return str(api.value(PAST, member=member, coach=own, ago=ago, series=None))
+
+    done, missed = add(1), add(3)
+    other = "staff" if who == "owner" else "owner"
+    assert seen(api, who, done)["is_own"] and not seen(api, other, done)["is_own"]
+    refused = api.post(other, path(done, "conducted"), expect=403)
+    assert refused["message"] == "Only the coach of this session can mark it."
+    api.post("coach", path(done, "conducted"), expect=404)
+    api.post(who, path(done, "conducted"), expect=204)
+    api.post(who, path(missed, "missed"), expect=204)
+    assert seen(api, me, done)["conducted_at"] and seen(api, me, missed)["missed_at"]
+    # The member asks for a new time. Their coach can answer, and someone else at the desk cannot.
+    coming = sessions(api, me)[-1]["id"]
+    api.post(me, path(coming, "reschedule"), to(tomorrow() + timedelta(days=10)))
+    answer(api, other, coming, expect=403)
+    answer(api, who, coming)
+    assert seen(api, me, coming)["starts_at"].startswith(str(tomorrow() + timedelta(days=10)))
+    # Once the profile is switched off, they are only the desk again.
+    late = add(5)
+    api.put("owner", f"{G}/coaches/{own}", profile | {"is_active": False}, 204)
+    api.post(who, path(late, "conducted"), expect=403)

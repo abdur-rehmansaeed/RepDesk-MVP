@@ -58,6 +58,7 @@ def add_charge(
     description: str | None = None,
     discount: int = 0,
     discount_reason: str | None = None,
+    key: UUID | None = None,
 ) -> UUID:
     if discount > amount:
         raise AppError(422, "The discount is more than the fee.")
@@ -66,9 +67,11 @@ def add_charge(
     if discount and not discount_reason:
         raise AppError(422, "Give a reason for the discount.")
     charge_id = ctx.value(
-        "insert into charges (gym_id, member_id, membership_id, kind, description, amount,"
-        " discount_amount, discount_reason, due_on) values (:gym, :member, :membership, :kind,"
+        "insert into charges (id, gym_id, member_id, membership_id, kind, description, amount,"
+        " discount_amount, discount_reason, due_on)"
+        " values (coalesce(:key, gen_random_uuid()), :gym, :member, :membership, :kind,"
         " :description, :amount, :discount, :reason, :due) returning id",
+        key=key,
         member=member_id,
         membership=membership_id,
         kind=kind,
@@ -199,16 +202,23 @@ def shift_memberships(ctx: Context, membership: dict, days: int) -> None:
 
 
 def find_membership(ctx: Context, membership_id: UUID) -> dict:
-    membership = ctx.one(
-        "select * from memberships where gym_id = :gym and id = :id", id=membership_id
-    )
-    lock_member(ctx, membership["member_id"])
+    read = "select * from memberships where gym_id = :gym and id = :id"
+    lock_member(ctx, ctx.one(read, id=membership_id)["member_id"])
+    membership = ctx.one(read, id=membership_id)  # someone else may have changed it until now
     if membership["cancelled_at"]:
         raise AppError(409, "This membership is cancelled.")
     return membership
 
 
-def freeze(ctx: Context, membership_id: UUID, starts_on: date, ends_on: date, reason: str | None):
+def freeze(
+    ctx: Context,
+    membership_id: UUID,
+    starts_on: date,
+    ends_on: date,
+    reason: str | None,
+    sessions: int | None = None,
+):
+    """ "sessions" is how many the person was told will be cancelled. No replacement is owed."""
     membership = find_membership(ctx, membership_id)
     if starts_on < today():
         raise AppError(422, "A freeze can start today or later.")
@@ -234,19 +244,19 @@ def freeze(ctx: Context, membership_id: UUID, starts_on: date, ends_on: date, re
         starts_on=starts_on,
         ends_on=ends_on,
     )
+    if sessions is not None and released > sessions:
+        raise AppError(409, "More sessions were just booked on these days. Check again.")
     ctx.audit("membership_frozen", "membership", membership_id, freeze_id=freeze_id, days=days)
     return {"days": days, "released_sessions": released}
 
 
 def end_freeze(ctx: Context, freeze_id: UUID) -> int:
     """Ends a freeze today, or cancels one that has not started. Returns the days given back."""
-    found = ctx.one(
-        "select * from freezes where gym_id = :gym and id = :id and cancelled_at is null",
-        id=freeze_id,
-    )
-    membership = find_membership(ctx, found["membership_id"])
+    read = "select * from freezes where gym_id = :gym and id = :id"
+    membership = find_membership(ctx, ctx.one(read, id=freeze_id)["membership_id"])
+    found = ctx.one(read, id=freeze_id)  # after the lock, so two people cannot both end it
     day = today()
-    if found["ends_on"] < day:
+    if found["cancelled_at"] or found["ends_on"] < day:
         raise AppError(409, "This freeze is already over.")
     if found["starts_on"] >= day:
         unused = (found["ends_on"] - found["starts_on"]).days + 1

@@ -1,16 +1,68 @@
 @import "tailwindcss";
 
-/* The one accent colour. Change these two lines to re-brand the app. */
-@theme {
-  --color-accent: #0f766e;
-  --color-accent-dark: #115e59;
+/* "dark:" is only for swapping pictures. Colours change by themselves, see below. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-  --color-ink: #17211f;
-  --color-muted: #5b6b67;
-  --color-line: #dfe6e4;
-  --color-page: #f5f7f6;
-  --color-field: #7c8b87; /* borders of fields and quiet buttons */
-  --color-menu: #c7d2cf; /* text on the dark side menu */
+/*
+  Every colour of the app is in this file and nowhere else.
+  @theme holds the light theme, [data-theme="dark"] below it the same names for dark.
+  To re-brand, change the accent lines. Keep "on-accent" dark if the accent is bright.
+*/
+@theme {
+  --color-accent: #facc15; /* yellow: the current page, main buttons, chart bars */
+  --color-accent-dark: #eab308; /* main buttons under the mouse */
+  --color-accent-line: #a16207; /* edges that must be seen on a light card */
+  --color-on-accent: #1a1a1a; /* text on yellow */
+
+  --color-ink: #1a1a1a;
+  --color-muted: #5f5f5b;
+  --color-line: #e4e4e0;
+  --color-page: #f4f4f1;
+  --color-surface: #ffffff; /* cards, fields, dialogs */
+  --color-field: #82827c; /* borders of fields and quiet buttons */
+
+  --color-side: #0c0c0c; /* the side menu, and the bottom bar on phones: black in both themes */
+  --color-side-ink: #ffffff;
+  --color-side-muted: #c4c4bf;
+  --color-side-line: #3a3a38;
+
+  --color-good: #065f46;
+  --color-good-soft: #ecfdf5;
+  --color-good-line: #6ee7b7;
+  --color-warn: #78350f;
+  --color-warn-soft: #fffbeb;
+  --color-warn-line: #fcd34d;
+  --color-bad: #991b1b;
+  --color-bad-soft: #fef2f2;
+  --color-bad-line: #fca5a5;
+
+  --color-shade: rgb(0 0 0 / 50%); /* behind a dialog */
+}
+
+@media screen {
+  [data-theme="dark"] {
+    --color-accent-line: #facc15;
+
+    --color-ink: #f1f1ee;
+    --color-muted: #a9a9a3;
+    --color-line: #333331;
+    --color-page: #141413;
+    --color-surface: #1f1f1e;
+    --color-field: #7d7d77;
+
+    --color-good: #6ee7b7;
+    --color-good-soft: #0b2a20;
+    --color-good-line: #1f6b50;
+    --color-warn: #fcd34d;
+    --color-warn-soft: #2e2208;
+    --color-warn-line: #7a5a12;
+    --color-bad: #fca5a5;
+    --color-bad-soft: #351414;
+    --color-bad-line: #8a3030;
+
+    --color-shade: rgb(0 0 0 / 70%);
+    color-scheme: dark;
+  }
 }
 
 @theme inline {
@@ -20,6 +72,7 @@
 @layer base {
   html {
     color-scheme: light;
+    scroll-padding: 4.5rem 0 5.5rem; /* the top bar and the phone menu stay in place */
   }
 
   body {
@@ -38,8 +91,8 @@
     outline-offset: 2px;
   }
 
-  .on-ink :focus-visible {
-    outline-color: white;
+  .on-side :focus-visible {
+    outline-color: var(--color-side-ink);
     outline-offset: -2px;
   }
 
@@ -51,7 +104,7 @@
   }
 
   dialog::backdrop {
-    background: rgb(23 33 31 / 45%);
+    background: var(--color-shade);
   }
 }
 

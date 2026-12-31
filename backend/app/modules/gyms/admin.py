@@ -1,13 +1,14 @@
 """The superadmin's gyms: onboarding, billing, suspension and support access."""
 
 import secrets
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.core import auth
 from app.core.errors import AppError
 from app.core.permissions import Superadmin
 from app.core.values import Email, Name, Note, Rupees
@@ -78,9 +79,30 @@ class Billing(BaseModel):
     ai_monthly_tokens: Annotated[int, Field(ge=0, le=1_000_000_000)]
 
 
+class NewInvoice(BaseModel):
+    period_month: date
+    amount: Annotated[int, Field(ge=1, le=10_000_000)]
+    due_on: date
+
+    @field_validator("period_month")
+    @classmethod
+    def first_day(cls, value: date) -> date:
+        return value.replace(day=1)
+
+    @model_validator(mode="after")
+    def check(self):
+        if not self.period_month <= self.due_on <= self.period_month + timedelta(days=366):
+            raise ValueError("The due date must be in the invoice's month or up to a year later.")
+        return self
+
+
 class Received(BaseModel):
     received: bool
     note: Note | None = None
+
+
+class OwnerEmail(BaseModel):
+    email: Email
 
 
 class SupportAccess(BaseModel):
@@ -167,10 +189,23 @@ def change_billing(ctx: Superadmin, body: Billing) -> None:
     ctx.audit("billing_changed", "gym", ctx.gym_id, **body.model_dump())
 
 
+@router.post("/{gym_id}/invoices", status_code=204)
+def create_invoice(ctx: Superadmin, body: NewInvoice) -> None:
+    """By hand only. A second press is refused, because a gym has one invoice a month."""
+    invoice_id = uuid4()
+    ctx.run(
+        "insert into saas_invoices (id, gym_id, period_month, amount, due_on)"
+        " values (:id, :gym, :period_month, :amount, :due_on)",
+        id=invoice_id,
+        **body.model_dump(),
+    )
+    ctx.audit("invoice_created", "saas_invoice", invoice_id, amount=body.amount)
+
+
 @router.post("/{gym_id}/invoices/{invoice_id}/received", status_code=204)
 def mark_received(ctx: Superadmin, invoice_id: UUID, body: Received) -> None:
     ctx.one(
-        "update saas_invoices set note = :note,"
+        "update saas_invoices set note = coalesce(:note, note),"
         " received_at = case when :received then now() end,"
         " received_by = case when :received then cast(:user as uuid) end"
         " where gym_id = :gym and id = :id returning id",
@@ -203,6 +238,15 @@ def support_access(ctx: Superadmin, body: SupportAccess) -> None:
         " case when :open then now() + interval '24 hours' else now() end where id = :gym",
         open=body.open,
     )
+
+
+@router.put("/{gym_id}/owner/email", status_code=204)
+def change_owner_email(ctx: Superadmin, body: OwnerEmail) -> None:
+    """The owner signs in with the new email. Their password stays."""
+    auth_id = ctx.value("select app.change_owner_email(:gym, :email)", email=body.email)
+    ctx.audit("owner_email_changed", "gym", ctx.gym_id)
+    if auth_id:  # last, because it is outside this transaction
+        auth.set_email(auth_id, body.email)
 
 
 @router.post("/{gym_id}/owner/reset-password")

@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { useGymPath, useMe } from "@/components/account";
+import { plural } from "@/components/schedule/changes";
 import { CHARGE_KINDS } from "@/components/members/status";
 import { Check, Dialog, Field, Form, Loaded, Notice, Select } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -148,24 +149,35 @@ export function PaymentDialog({ member, onClose, onSaved }: Props) {
 
 export function FreezeDialog({ member, onClose, onSaved }: Props) {
   const gym = useGymPath();
+  const path = `${gym}/memberships/${member.current_membership_id}/freeze`;
+  // How many sessions these dates would cancel. Other dates need a new check.
+  const [sessions, setSessions] = useState<number>();
+  const changed = () => setSessions(undefined);
   return (
     <Dialog title="Freeze membership" onClose={onClose}>
       <Form
-        submit="Freeze"
+        submit={sessions ? `Freeze and cancel ${plural(sessions, "session")}` : "Freeze"}
         onCancel={onClose}
         onSave={async (values) => {
-          await api(`${gym}/memberships/${member.current_membership_id}/freeze`, {
-            body: { ...values, reason: values.reason || null },
-          });
+          const dates = `starts_on=${values.starts_on}&ends_on=${values.ends_on}`;
+          const found = (await api<{ sessions: number }>(`${path}?${dates}`)).sessions;
+          // Nothing is saved until the person has seen the right number.
+          if (found !== (sessions ?? 0)) return setSessions(found);
+          await api(path, { body: { ...values, reason: values.reason || null, sessions: found } });
           onSaved();
         }}
       >
         <div className="grid grid-cols-2 gap-3">
-          <Field label="From" name="starts_on" type="date" min={today()} defaultValue={today()} required />
-          <Field label="Last frozen day" name="ends_on" type="date" min={today()} required />
+          <Field label="From" name="starts_on" type="date" min={today()} defaultValue={today()} onChange={changed} required />
+          <Field label="Last frozen day" name="ends_on" type="date" min={today()} onChange={changed} required />
         </div>
         <Field label="Reason (optional)" name="reason" />
         <p className="text-sm text-muted">The expiry date moves later by the same number of days.</p>
+        {!!sessions && (
+          <Notice tone="warn">
+            {plural(sessions, "booked session")} on these days will be cancelled. No replacement is owed. To keep them, press Cancel and reschedule them first.
+          </Notice>
+        )}
       </Form>
     </Dialog>
   );
@@ -173,6 +185,7 @@ export function FreezeDialog({ member, onClose, onSaved }: Props) {
 
 export function ChargeDialog({ member, onClose, onSaved }: Props) {
   const gym = useGymPath();
+  const [key] = useState(() => crypto.randomUUID());
   return (
     <Dialog title="Add a fee" onClose={onClose}>
       <Form
@@ -180,7 +193,7 @@ export function ChargeDialog({ member, onClose, onSaved }: Props) {
         onCancel={onClose}
         onSave={async (values) => {
           await api(`${gym}/members/${member.id}/charges`, {
-            body: { ...values, amount: Number(values.amount), description: values.description || null },
+            body: { ...values, key, amount: Number(values.amount), description: values.description || null },
           });
           onSaved();
         }}
@@ -201,14 +214,15 @@ export function ChargeDialog({ member, onClose, onSaved }: Props) {
 
 export function EditDialog({ member, onClose, onSaved }: Props) {
   const gym = useGymPath();
+  const [consent, setConsent] = useState(member.can_message);
   return (
     <Dialog title="Edit details" onClose={onClose}>
       <Form
         submit="Save details"
         onCancel={onClose}
         onSave={async (values) => {
-          const consent = values.whatsapp_consent === "on";
-          await api(`${gym}/members/${member.id}`, { method: "PUT", body: { ...values, whatsapp_consent: consent } });
+          const body = { ...values, whatsapp_consent: consent, updated_at: member.updated_at };
+          await api(`${gym}/members/${member.id}`, { method: "PUT", body });
           onSaved();
         }}
       >
@@ -222,7 +236,10 @@ export function EditDialog({ member, onClose, onSaved }: Props) {
           required
         />
         <Field label="Joined on" name="joined_on" type="date" defaultValue={member.joined_on} required />
-        <Check label="Agreed to WhatsApp messages" name="whatsapp_consent" defaultChecked={member.can_message} />
+        <Check label="Agreed to WhatsApp messages" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+        {consent && !member.can_message && member.whatsapp_opted_out_at && (
+          <Notice tone="warn">Messages to this person were stopped on {day(member.whatsapp_opted_out_at)}. Tick this only if they asked for them again.</Notice>
+        )}
       </Form>
     </Dialog>
   );

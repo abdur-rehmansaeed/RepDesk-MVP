@@ -1,6 +1,6 @@
 # Architecture
 
-Updated in every task. Last update: Task 04, 2026-12-24.
+Updated in every task. Last update: Task 20 part B, 2026-12-31.
 
 ## Parts
 
@@ -8,7 +8,7 @@ Updated in every task. Last update: Task 04, 2026-12-24.
 |---|---|---|
 | Web app (Next.js) | `frontend` | All screens, for every role |
 | API (FastAPI) | `backend/app` | Every rule and permission. The only thing the web app talks to, apart from renewing its session |
-| Worker (Python) | `backend/app/worker` | Reminders, WhatsApp sending, invoices, calendar, documents |
+| Worker (Python) | `backend/app/worker` | Reminders, WhatsApp sending, calendar, documents |
 | Database (Supabase Postgres) | `supabase` | Data and access rules. See [schema.md](schema.md) |
 | Supabase Auth and Storage | – | Logins and authenticator codes; gym logos in the private bucket `gym-files` |
 | Gemini | – | The assistant's answers and search. Only made-up data so far |
@@ -18,10 +18,10 @@ Updated in every task. Last update: Task 04, 2026-12-24.
 
 ```text
 frontend/app/          pages: login, admin (superadmin), join (poster form), [gym] (everything else)
-frontend/components/   shared parts; ui.tsx is the design kit, shell.tsx the menus,
+frontend/components/   shared parts; ui.tsx is the design kit, shell.tsx the side menu and top bar,
                       more.tsx the "More" menu, icons.tsx the menu icons (our own SVG)
 frontend/lib/          API client, session, formats, types
-frontend/e2e/          browser tests at phone width
+frontend/e2e/          browser tests, mostly at phone width
 backend/app/core/      settings, sign-in tokens, access checks, errors, limits, logs, encryption, storage
 backend/app/modules/   one folder per business area, each with its endpoints
 backend/app/worker/    the worker's jobs
@@ -35,26 +35,53 @@ docs/                  all documentation; task reports in reports/ (from Task 16
 
 | Module | Contents |
 |---|---|
-| accounts | Sign-in, own password, temporary passwords |
+| accounts | Sign-in, own name, contact number and password, temporary passwords |
 | gyms | `admin` (superadmin), `router` (profile, settings), `staff` |
 | plans, members, fees | Plans; members, portal and import; renewals, payments, freezes, receipts, cash |
+| checkins | Checking members in at the desk, exercise type, undoing |
 | whatsapp | `admin` (connection), `webhook` (from Meta), `router` (messages and rules), `messages` (texts), `meta` (real and practice sender) |
 | signup | Poster, public form, approval |
 | coaches, booking | Hours, days off, assigned trainers; calendar and training bookings |
 | training | Requests for a personal trainer, and the owner's approval |
-| reports | Owner dashboard, superadmin analytics |
+| reports | `router`: Today page, superadmin analytics. `analytics`: the owner's analytics of their gym |
 | assistant | `ai` (provider), `documents`, `knowledge` (search), `tools` (fixed questions), `router` (chat) |
 
 ### Web addresses
 
 | Who | Pages |
 |---|---|
-| Everyone | `/login` `/login/code` `/change-password` `/join/<code>` |
-| Superadmin | `/admin/gyms` `/admin/gyms/<id>` `/admin/analytics` |
-| Owner | `/<gym>/dashboard` `members` `fees` `schedule` `messages` `assistant` `settings` |
-| Staff | The same without `assistant` and `settings` |
-| Coach | `/<gym>/coach/schedule` |
-| Member | `/<gym>/me` `book` `chat` |
+| Everyone | `/login` `/login/code` `/change-password` (first sign-in) `/join/<code>` |
+| Superadmin | `/admin/gyms` `/admin/gyms/<id>` `/admin/analytics` `/admin/account` |
+| Owner | `/<gym>/dashboard` `check-in` `members` `fees` `schedule` `messages` `analytics` `assistant` `settings` `account` |
+| Staff | The same without `analytics`, `assistant` and `settings` |
+| Coach | `/<gym>/coach/schedule` `account` |
+| Member | `/<gym>/me` `book` `chat` `account` |
+
+### Look and layout
+
+- **Colours** are in `frontend/app/globals.css` and nowhere else: one list for light, one for dark. The three
+  `accent` lines and `on-accent` re-brand the app. Components use the names (`bg-surface`, `text-bad`), never a colour code.
+- **Dark mode** is `data-theme="dark"` on the page. `lib/theme.ts` keeps the choice in the browser's local storage,
+  and a small script in the page's head sets it before anything is drawn. Printing is always light.
+- **`Shell`** draws the black side menu (a bottom bar on phones) and the top bar with the page name, the moon or
+  sun button and the account menu.
+- **Cards**: `Section`, `Rows`, `Empty` and `Card` bring their own card, except inside another card or a dialog.
+- **Weak internet**: when loading again fails, `useApi` keeps what is on screen and `Loaded` adds a note. A `Dialog` cannot be
+  closed while something in it is being saved, so a new password is never lost. A form that adds money or a person sends a
+  `key`, so pressing again after a lost answer adds nothing twice.
+- **The day** comes from `useToday`, which changes at midnight in Pakistan and loads Today and Fees again.
+- **Cash chart**: `money` in the dashboard's reply, with its 14 days, is filled in only for the owner. Staff get
+  `null`, and coaches and members are refused the whole reply.
+
+- **Charts** are `BarChart` and `Shares` in `components/bar-chart.tsx`, drawn with plain HTML. One colour, one scale, and every
+  bar can be read with the mouse, a tap or the keyboard.
+
+### Check-in and analytics
+
+- **Check-in** is one request. If the membership is not running, or the member was checked in earlier today, the API answers
+  409 with the reason, and the screen asks. The second request says which warnings were seen, so a new one is never skipped.
+- **Analytics** is one database query for the chosen days, in Pakistan time. It returns the check-ins, sessions and coaches of
+  every hour of the week. `frontend/lib/analytics.ts` works out the busy and quiet times from that.
 
 ## How a request works
 
@@ -67,9 +94,24 @@ docs/                  all documentation; task reports in reports/ (from Task 16
 
 A new endpoint fails `test_access.py` until its roles are listed there.
 
+### The superadmin's authenticator code
+
+`SUPERADMIN_MFA` in `backend/.env` decides whether the superadmin must also enter a 6-digit code. If it is
+missing, the step is on.
+
+- **Off (`false`)** works only when `APP_ENV` is `development`. Anywhere else the API and worker refuse to start
+  and say why. The superadmin then signs in with the password only.
+- **To turn it back on:** set `SUPERADMIN_MFA=true` or remove the line, then restart the API. The superadmin is
+  asked to scan a QR code, or to enter a code if an authenticator is already set up.
+
+The rule is one function, `needs_mfa` in `core/permissions.py`. It guards every superadmin endpoint and the
+superadmin's password change. The web app only follows the `needs_mfa` answer of `/auth/me`. The database does
+not check for the code.
+
 ## The worker
 
-Every 5 seconds: sends waiting messages, processes one document. Every minute: invoices, calendar (finishes
+Every 5 seconds: sends waiting messages, processes one document. Every 15 minutes: asks Meta about message
+templates that wait for approval (not in practice mode). Every minute: calendar (finishes
 and releases sessions, fills assigned trainers' slots 30 days ahead), expired signups, reminders. It connects
 as `repdesk_worker`, which serves all gyms but can only read and change what its jobs need. Jobs can be
 repeated safely, and rows are claimed so that two workers never do the same one.
@@ -80,7 +122,9 @@ repeated safely, and rows are claimed so that two workers never do the same one.
 2. A tool runs as the signed-in person, so the database refuses anything they may not see. Members' tools take
    no member id.
 3. Gym documents are split into pieces of about 1,200 characters, and the five closest to the question are used.
-4. Limits: 30 questions a person a day, 2 million tokens a gym a month, 100 document changes a gym a day.
+4. No database connection is open while the model is asked, also not for the search in the documents.
+5. An answer may take 45 seconds in all. The page itself gives up after 60.
+6. Limits: 30 questions a person a day, 2 million tokens a gym a month, 100 document changes a gym a day.
 
 Another provider means one new class in `ai.py`. Another embedding model also means processing all documents
 again.
@@ -89,7 +133,7 @@ again.
 
 | File | Names |
 |---|---|
-| `backend/.env` | `APP_NAME` `APP_VERSION` `APP_ENV` `APP_TIMEZONE` `API_PORT` `CORS_ORIGINS` `SUPABASE_URL` `SUPABASE_PUBLISHABLE_KEY` `SUPABASE_SECRET_KEY` `DATABASE_URL` `WORKER_DATABASE_URL` `ENCRYPTION_KEY` `API_URL` `WEB_URL` `WHATSAPP_MODE` `AI_PROVIDER` `AI_API_KEY` `AI_CHAT_MODEL` `AI_EMBEDDING_MODEL` `TEST_ACCOUNT_PASSWORD` |
+| `backend/.env` | `APP_NAME` `APP_VERSION` `APP_ENV` `APP_TIMEZONE` `API_PORT` `CORS_ORIGINS` `SUPABASE_URL` `SUPABASE_PUBLISHABLE_KEY` `SUPABASE_SECRET_KEY` `DATABASE_URL` `WORKER_DATABASE_URL` `ENCRYPTION_KEY` `API_URL` `WEB_URL` `WHATSAPP_MODE` `AI_PROVIDER` `AI_API_KEY` `AI_CHAT_MODEL` `AI_EMBEDDING_MODEL` `SUPERADMIN_MFA` `TEST_ACCOUNT_PASSWORD` |
 | `frontend/.env.local` | `NEXT_PUBLIC_APP_NAME` `NEXT_PUBLIC_APP_VERSION` `NEXT_PUBLIC_API_URL` `NEXT_PUBLIC_SUPABASE_URL` `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` |
 
 Everything in `backend/.env` stays out of the web app. Losing `ENCRYPTION_KEY` means connecting every gym's
@@ -101,7 +145,7 @@ WhatsApp again.
 |---|---|
 | httpx2 | Calls to Supabase, Meta and Gemini |
 | pyjwt[crypto] | Checks sign-in tokens; encrypts WhatsApp secrets |
-| openpyxl | Reads Excel files for import |
+| openpyxl | Reads Excel files for import, writes the member export |
 | pypdf, python-docx | Read the assistant's documents |
 | python-multipart | File uploads |
 | @supabase/supabase-js | Keeps the browser session and authenticator codes |
@@ -144,6 +188,15 @@ WhatsApp again.
 | 2026-12-25 | The database refuses a new training request while a month with that coach is running, except in its last 7 days | Requested in Task 09. The fee was added again each time "Request training" was used |
 | 2026-12-25 | Weekly hours can be changed only through the signed-in person's own coach profile, checked by row-level security | Requested in Task 09. It overrides the scope, where owner and staff could edit them |
 | 2026-12-25 | Audit log entries older than 24 hours are deleted every hour by a job inside the database (`pg_cron`) | Requested in Task 11. It runs even when the worker or PC is off |
+| 2026-12-30 | The superadmin's code can be switched off with `SUPERADMIN_MFA`, in development only | Requested in Task 17. A missing setting means on, so a server cannot lose the step by accident |
+| 2026-12-30 | Owners, staff and coaches change their own name and a contact number. The number is not a login and need not be unique. The owner sees all numbers, desk staff see the coaches'. A coach's public name stays with the owner | Requested in Task 19. The same person can also be a member, who signs in with that number |
+| 2026-12-30 | Members cannot change their name or phone number. Their screens show the name in the gym's member record | Requested in Task 19. A correction by the desk then shows without a second step |
+| 2026-12-31 | Gym invoices are created only by hand. The database refuses the worker | Requested in Task 20: owners pay in cash, and nothing is charged automatically |
+| 2026-12-31 | Whether a member can train on a day is decided by one database function, `app.day_problem`, for the booking check, the save and the clean-up | Three separate checks had disagreed, so a session could be confirmed and then disappear |
+| 2026-12-31 | A freeze sends the number of sessions the person was shown, and is refused if more would be cancelled | A session booked meanwhile must not be cancelled unseen |
+| 2026-12-31 | Editing a member and approving a join request send the time of the version on screen | The last save no longer overwrites someone else's change |
+| 2026-12-31 | Who checked a member in "anyway", and who undid a check-in, is stored in the check-in itself | The audit log is deleted after 24 hours |
+| 2026-12-31 | Nothing is stored for the analytics. New, renewed, lost and returned are worked out from memberships | Numbers always match the records, also for the time before this task |
 | 2026-12-24 | `member_overview` works out all members together | One by one took over a minute with 2,000 members, now 0.2 seconds |
 
 More decisions are in [decisions.md](decisions.md) and [progress.md](progress.md).

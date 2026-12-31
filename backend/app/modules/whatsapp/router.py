@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.core.errors import AppError
 from app.core.permissions import Desk, Owner
-from app.core.values import today
+from app.core.tenancy import Context
+from app.core.values import show_time, today
 from app.modules.whatsapp import messages, meta
 
 router = APIRouter(prefix="/gyms/{slug}", tags=["messages"])
@@ -29,6 +30,7 @@ class Message(BaseModel):
     is_free_reply: bool | None
     created_at: datetime
     sent_at: datetime | None
+    can_retry: bool
 
 
 class MessageList(BaseModel):
@@ -69,18 +71,19 @@ def list_messages(
         "all": "true",
         "waiting": "o.status in ('queued', 'held', 'sending')",
         "sent": "o.status in ('sent', 'delivered', 'read')",
-        "failed": "o.status = 'failed'",
+        "failed": "o.status = 'failed' and o.purpose <> 'test'",
     }[status]
     totals = ctx.one(
         "select app.whatsapp_status(:gym) as connection,"
         " count(*) filter (where is_free_reply and sent_at >= m.start) as free_this_month,"
         " count(*) filter (where not is_free_reply and sent_at >= m.start) as paid_this_month,"
-        " count(*) filter (where status = 'failed') as failed"
+        " count(*) filter (where status = 'failed' and purpose <> 'test') as failed"
         " from outbox, (select date_trunc('month', app.today())::timestamp"
         "   at time zone 'Asia/Karachi' as start) m where gym_id = :gym"
     )
     rows = ctx.all(
-        "select o.*, m.full_name as member_name, t.body, count(*) over () as total from outbox o"
+        "select o.*, m.full_name as member_name, t.body, count(*) over () as total,"
+        " o.status = 'failed' and app.can_send_again(o.id) as can_retry from outbox o"
         " left join members m on m.gym_id = o.gym_id and m.id = o.member_id"
         " left join message_templates t on t.gym_id = o.gym_id and t.id = o.template_id"
         f" where o.gym_id = :gym and {where}"
@@ -104,8 +107,13 @@ def list_messages(
 
 @router.post("/messages/{message_id}/retry", status_code=204)
 def retry(ctx: Desk, message_id: UUID) -> None:
+    ctx.one("select id from outbox where gym_id = :gym and id = :id", id=message_id)
     if not ctx.value("select app.retry_message(:id)", id=message_id):
-        raise AppError(404, "This message cannot be sent again.")
+        raise AppError(
+            409,
+            "This message cannot be sent again. It is from an earlier day, or this person stopped"
+            " messages.",
+        )
 
 
 @router.post("/members/{member_id}/remind", status_code=204)
@@ -149,8 +157,18 @@ def list_rules(ctx: Desk) -> list[Rule]:
     )
 
 
+def check_send_time(ctx: Context, rule: RuleBody) -> None:
+    """A reminder at or after the time messages stop would never go out."""
+    stop = ctx.value("select send_until from gym_settings where gym_id = :gym for share")
+    if rule.is_on and rule.send_time >= stop:
+        raise AppError(
+            422, f"Messages stop at {show_time(stop)}, so choose an earlier time for this reminder."
+        )
+
+
 @router.post("/reminders", status_code=201)
 def add_rule(ctx: Owner, body: RuleBody) -> dict[str, UUID]:
+    check_send_time(ctx, body)
     rule_id = ctx.value(
         "insert into reminder_rules (gym_id, trigger, offset_days, send_time, language, is_on)"
         " values (:gym, :trigger, :offset_days, :send_time, 'en', :is_on) returning id",
@@ -162,6 +180,7 @@ def add_rule(ctx: Owner, body: RuleBody) -> dict[str, UUID]:
 
 @router.put("/reminders/{rule_id}", status_code=204)
 def change_rule(ctx: Owner, rule_id: UUID, body: RuleBody) -> None:
+    check_send_time(ctx, body)
     ctx.one(
         "update reminder_rules set trigger = :trigger, offset_days = :offset_days,"
         " send_time = :send_time, is_on = :is_on where gym_id = :gym and id = :id returning id",

@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import Depends
 
 from app.core.auth import Token
+from app.core.config import settings
 from app.core.errors import AppError
 from app.core.tenancy import Context, open_context
 
@@ -16,6 +17,10 @@ def check_account(person: dict) -> None:
     """Everyone must pass this before doing anything except choosing their own password."""
     if person["must_change_password"]:
         raise AppError(403, "Set your own password first.", code="must_change_password")
+
+
+def needs_mfa(token: dict, person: dict) -> bool:
+    return settings.superadmin_mfa and person["is_superadmin"] and token.get("aal") != "aal2"
 
 
 def check_access(person: dict) -> None:
@@ -65,7 +70,7 @@ def superadmin_context(token: Token, gym_id: UUID | None = None) -> Iterator[Con
     with open_context(token, gym_id=gym_id) as ctx:
         if not ctx.person["is_superadmin"]:
             raise AppError(403, "You do not have access to this page.")
-        if token.get("aal") != "aal2":
+        if needs_mfa(token, ctx.person):
             raise AppError(403, "Enter your authenticator code first.", code="needs_mfa")
         check_account(ctx.person)
         if gym_id and not ctx.person["gym_id"]:

@@ -26,7 +26,7 @@ function Week({ path, saved }: { path: string; saved: WorkingHours[] }) {
         setDone(true);
       }}
     >
-      <ul className="divide-y divide-line border-y border-line">
+      <ul className="divide-y divide-line">
         {WEEKDAYS.map((name, index) => (
           <li key={name} className="flex flex-col gap-x-4 gap-y-1 py-2 sm:flex-row">
             <span className="w-10 shrink-0 text-sm font-semibold sm:pt-3">{name}</span>
@@ -43,7 +43,7 @@ function Week({ path, saved }: { path: string; saved: WorkingHours[] }) {
                           value={block[part].slice(0, 5)}
                           onChange={(event) => change(n, { [part]: event.target.value })}
                           required
-                          className="min-h-11 w-full min-w-0 rounded-md border border-field bg-white px-2 text-base"
+                          className="min-h-11 w-full min-w-0 rounded-md border border-field bg-surface px-2 text-base"
                         />
                       ))}
                       <Button look="plain" className="px-3!" aria-label={`Remove ${name}`} onClick={() => setHours(hours.filter((_, other) => other !== n))}>
@@ -73,7 +73,7 @@ function Week({ path, saved }: { path: string; saved: WorkingHours[] }) {
 function WeekText({ hours }: { hours: WorkingHours[] }) {
   return (
     <>
-      <ul className="divide-y divide-line border-y border-line">
+      <ul className="divide-y divide-line">
         {WEEKDAYS.map((name, index) => {
           const blocks = hours.filter((block) => block.weekday === index + 1);
           return (
@@ -103,7 +103,7 @@ export function CoachHours({ coachId }: { coachId: string }) {
   return (
     <Loaded from={week}>
       {(data) => (
-        <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+        <div className="grid items-start gap-6 lg:grid-cols-2">
           <Section title="Working hours">
             {data.can_edit ? <Week path={`${path}/week`} saved={data.hours} /> : <WeekText hours={data.hours} />}
           </Section>
@@ -158,7 +158,7 @@ export function CoachHours({ coachId }: { coachId: string }) {
           {clashes && (
             <Dialog title="Sessions on these days" onClose={() => setClashes(undefined)}>
               <p className="mb-3 text-sm text-muted">The time off is saved. These sessions are still booked: reschedule or cancel each one.</p>
-              <ul className="divide-y divide-line border-y border-line">
+              <ul className="divide-y divide-line">
                 {clashes.map((session) => (
                   <SessionItem
                     key={session.id}

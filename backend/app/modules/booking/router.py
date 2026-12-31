@@ -9,7 +9,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.core.errors import AppError
-from app.core.permissions import Anyone, Coach, Owner
+from app.core.permissions import Anyone, Coach, Desk, Trainers
 from app.core.tenancy import Context
 from app.core.values import at, now, today
 from app.modules.coaches.router import SESSIONS, Hours, Session, find_coach
@@ -121,6 +121,14 @@ class NewCoach(BaseModel):
     owed: int = 0
 
 
+class Trained(BaseModel):
+    coach_id: UUID
+    coach_name: str
+    member_id: UUID
+    member_name: str
+    sessions: int
+
+
 class Client(BaseModel):
     id: UUID
     full_name: str
@@ -167,6 +175,18 @@ def working_coach(ctx: Context, coach_id: UUID) -> dict:
     return coach
 
 
+def joined(hours: list[dict]) -> list[dict]:
+    """Hours that touch, such as 9 to 12 and 12 to 3, count as one."""
+    blocks: list[dict] = []
+    for row in sorted(hours, key=lambda h: (h["weekday"], h["start_time"])):
+        last = blocks[-1] if blocks else None
+        if last and (last["weekday"], last["end_time"]) == (row["weekday"], row["start_time"]):
+            last["end_time"] = row["end_time"]
+        else:
+            blocks.append(dict(row))
+    return blocks
+
+
 def problems(
     ctx: Context,
     coach: dict,
@@ -178,11 +198,22 @@ def problems(
     """For each start time, why it cannot be booked, or None."""
     length = timedelta(minutes=minutes)
     params = {"coach": coach["id"], "low": min(starts), "high": max(starts) + length}
-    hours = ctx.all(
-        "select weekday, start_time, end_time from coach_availability"
-        " where gym_id = :gym and coach_id = :coach",
-        coach=coach["id"],
+    hours = joined(
+        ctx.all(
+            "select weekday, start_time, end_time from coach_availability"
+            " where gym_id = :gym and coach_id = :coach",
+            coach=coach["id"],
+        )
     )
+    # Frozen days, and days between two memberships.
+    closed = {
+        row["day"]: row["problem"]
+        for row in ctx.all(
+            "select * from app.member_day_problems(:member, cast(:days as date[]))",
+            member=member_id,
+            days=sorted({start.date() for start in starts}),
+        )
+    }
     time_off = ctx.all(
         "select starts_at, ends_at from coach_time_off where gym_id = :gym and coach_id = :coach"
         " and starts_at < :high and ends_at > :low",
@@ -199,6 +230,8 @@ def problems(
         end = start + length
         if start <= now():
             return "This time has passed"
+        if start.date() in closed:
+            return closed[start.date()]
         if not any(
             h["weekday"] == start.isoweekday()
             and at(start.date(), h["start_time"]) <= start
@@ -452,22 +485,25 @@ def cancel_session(ctx: Anyone, session_id: UUID, body: Cancellation | None = No
 
 
 @router.post("/sessions/{session_id}/conducted", status_code=204)
-def mark_conducted(ctx: Coach, session_id: UUID) -> None:
+def mark_conducted(ctx: Trainers, session_id: UUID) -> None:
     """The coach confirms that their session took place. The database checks that it has ended."""
     mark(ctx, session_id, "conducted")
 
 
 @router.post("/sessions/{session_id}/missed", status_code=204)
-def mark_missed(ctx: Coach, session_id: UUID) -> None:
+def mark_missed(ctx: Trainers, session_id: UUID) -> None:
     """The coach says that their session did not take place. It can then be rescheduled once."""
     mark(ctx, session_id, "missed")
 
 
 def mark(ctx: Context, session_id: UUID, kind: Literal["conducted", "missed"]) -> None:
     session = ctx.one(
-        "select conducted_at, missed_at from sessions where gym_id = :gym and id = :id",
+        "select conducted_at, missed_at, coach_id = app.own_coach_profile() as own"
+        " from sessions where gym_id = :gym and id = :id",
         id=session_id,
     )
+    if not session["own"]:
+        raise AppError(403, "Only the coach of this session can mark it.")
     if session[f"{kind}_at"]:
         return  # a second tap
     if session["conducted_at"] or session["missed_at"]:
@@ -570,7 +606,30 @@ def cancel_booking(
     return {"fee_cancelled": None if ctx.role == "coach" else fee_cancelled}
 
 
+@router.get("/coaches/left")
+def list_left(ctx: Desk, coach_id: UUID | None = None) -> list[Trained]:
+    """Members who still train with a coach who is not working. With an id: with that coach."""
+    return ctx.all(
+        "with trained as ("
+        "  select coach_id, member_id, id as session_id from sessions"
+        "    where gym_id = :gym and status = 'booked' and starts_at > now()"
+        "  union all select coach_id, member_id, null from trainer_assignments"
+        "    where gym_id = :gym and (ends_on is null or ends_on >= app.today())"
+        "  union all select coach_id, member_id, null from app.training_list()"
+        "    where status = 'approved' and ends_on >= app.today())"
+        " select c.id as coach_id, c.display_name as coach_name, m.id as member_id,"
+        "  m.full_name as member_name, count(t.session_id) as sessions"
+        " from trained t join coaches c on c.gym_id = :gym and c.id = t.coach_id"
+        " join members m on m.gym_id = :gym and m.id = t.member_id and m.archived_at is null"
+        " where case when cast(:coach as uuid) is null then not c.is_active else c.id = :coach end"
+        " group by c.id, m.id, c.display_name, m.full_name order by 2, lower(m.full_name)",
+        coach=coach_id,
+    )
+
+
 def coach_change(ctx: Context, member_id: UUID, from_coach: UUID, to_coach: UUID) -> CoachChange:
+    if ctx.role != "owner" and find_coach(ctx, from_coach)["is_active"]:
+        raise AppError(403, "Only the owner can change a coach who is working.")
     ctx.one("select id from members where gym_id = :gym and id = :id", id=member_id)
     coach = find_coach(ctx, to_coach)
     if not coach["is_active"] or from_coach == to_coach:
@@ -599,14 +658,15 @@ def coach_change(ctx: Context, member_id: UUID, from_coach: UUID, to_coach: UUID
 
 
 @router.get("/members/{member_id}/coach")
-def preview_coach(ctx: Owner, member_id: UUID, from_coach: UUID, to_coach: UUID) -> CoachChange:
+def preview_coach(ctx: Desk, member_id: UUID, from_coach: UUID, to_coach: UUID) -> CoachChange:
     """What moves to the new coach, and the sessions that cannot. Saves nothing."""
     return coach_change(ctx, member_id, from_coach, to_coach)
 
 
 @router.post("/members/{member_id}/coach", status_code=204)
-def change_coach(ctx: Owner, member_id: UUID, body: NewCoach) -> None:
-    """Moves the approved months, bookings, daily slots and coming sessions. No fee is added."""
+def change_coach(ctx: Desk, member_id: UUID, body: NewCoach) -> None:
+    """Moves the approved months, bookings, daily slots and coming sessions. No fee is added.
+    The owner can always do this, desk staff only for a coach who is not working."""
     found = coach_change(ctx, member_id, body.from_coach, body.to_coach)
     if {clash.id for clash in found.clashes} != body.cancel or found.owed < body.owed:
         raise AppError(409, "The coach's calendar just changed. Check again.")

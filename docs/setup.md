@@ -26,8 +26,10 @@ Also fill in `backend/.env`:
 
 - `ENCRYPTION_KEY`: protects WhatsApp secrets. Make one with the command below and keep a safe copy.
 - `TEST_ACCOUNT_PASSWORD`: development only, at least 8 characters.
+- `SUPERADMIN_MFA`: `false` lets the superadmin sign in without an authenticator code. Development only.
 - `WHATSAPP_MODE`: leave it at `fake` until a real Meta app is ready, then `meta`.
-- `API_URL` and `WEB_URL`: the public addresses. Meta needs `API_URL` to be https.
+- `API_URL` and `WEB_URL`: the public addresses. Meta needs `API_URL` to be https. `WEB_URL` is printed on the poster, so
+  phones can open the poster only once it is a public address.
 
 ```powershell
 backend\.venv\Scripts\python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -112,7 +114,7 @@ cd backend
 .\.venv\Scripts\python -m app.main
 ```
 
-Worker (messages, reminders, invoices, calendar and documents wait until it runs):
+Worker (messages, reminders, calendar and documents wait until it runs):
 
 ```powershell
 cd backend
@@ -131,8 +133,8 @@ Restart an app after changing its env file.
 ## 5. Tests and lint
 
 The API tests need the filled-in env file, the demo data and the test accounts. They roll back what they
-change, except in the gyms named "Test ...". All of them take about 15 minutes, because each query travels to
-Supabase.
+change, except in the gyms named "Test ...". All of them take about 50 minutes, because each query travels to
+Supabase. `tests/unit` needs no database and takes a second.
 
 API:
 

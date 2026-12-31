@@ -12,9 +12,9 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { method?: string; body?: unknown; form?: FormData; signedIn?: boolean };
+type Options = { method?: string; body?: unknown; form?: FormData; signedIn?: boolean; seconds?: number };
 
-async function send(path: string, { method, body, form, signedIn = true }: Options = {}) {
+async function send(path: string, { method, body, form, signedIn = true, seconds }: Options = {}) {
   const headers: Record<string, string> = {};
   if (signedIn) {
     const { data } = await supabase().auth.getSession();
@@ -27,8 +27,10 @@ async function send(path: string, { method, body, form, signedIn = true }: Optio
       method: method ?? (body !== undefined || form ? "POST" : "GET"),
       headers,
       body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
+      signal: seconds ? AbortSignal.timeout(seconds * 1000) : undefined,
     });
-  } catch {
+  } catch (failure) {
+    if ((failure as Error).name === "TimeoutError") throw new ApiError(0, "This is taking too long. Please try again.");
     throw new ApiError(0, "Cannot reach RepDesk. Check your internet and try again.");
   }
   if (response.ok) return response;

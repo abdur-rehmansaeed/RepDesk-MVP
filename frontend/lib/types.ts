@@ -87,6 +87,9 @@ export type Payment = {
 export type MemberProfile = MemberRow & {
   has_login: boolean;
   can_message: boolean;
+  whatsapp_opted_out_at: string | null;
+  updated_at: string;
+  coming_sessions: number;
   membership_id: string | null;
   current_membership_id: string | null;
   memberships: Membership[];
@@ -164,10 +167,12 @@ export type Person = {
   user_id: string;
   full_name: string;
   email: string | null;
+  contact_phone: string | null;
   role: "owner" | "staff" | "coach";
   is_active: boolean;
   must_change_password: boolean;
   last_sign_in_at: string | null;
+  is_coaching: boolean;
   coach_id: string | null;
 };
 
@@ -179,6 +184,7 @@ export type Coach = {
   monthly_pt_fee: number;
   session_minutes: number;
   is_active: boolean;
+  contact_phone: string | null;
 };
 
 export type Activity = {
@@ -235,6 +241,7 @@ export type MessageList = {
     last_error: string | null;
     created_at: string;
     sent_at: string | null;
+    can_retry: boolean;
   }[];
 };
 
@@ -282,6 +289,7 @@ export type SignupRequest = {
   full_name: string;
   phone: string;
   plan_name: string;
+  plan_archived: boolean;
   fee: number;
   admission_fee: number;
   quoted_fee: number;
@@ -316,6 +324,7 @@ export type Session = {
   moved_to: string | null;
   replaces: string | null;
   reschedule_until: string | null;
+  is_own: boolean; // they are its coach, so they mark it
   replacement: "none" | "owed" | "lost" | null;
   replacement_until: string | null;
   changes: SessionChange[];
@@ -342,6 +351,8 @@ export type SessionChange = {
 };
 
 export type CancelPreview = { sessions: number; stay: number; owed: number; last_day: string | null; cutoff_minutes: number };
+
+export type Trained = { coach_id: string; coach_name: string; member_id: string; member_name: string; sessions: number };
 
 export type CoachChange = { moving: number; clashes: { id: string; starts_at: string; problem: string }[]; owed: number };
 
@@ -388,7 +399,7 @@ export type TrainingRequest = {
   member_name: string;
   coach_id: string;
   coach_name: string;
-  status: "waiting_payment" | "waiting_approval" | "approved" | "rejected";
+  status: "waiting_payment" | "waiting_approval" | "approved" | "rejected" | "withdrawn";
   fee_paid: boolean;
   fee: number | null;
   paid: number | null;
@@ -406,13 +417,16 @@ export type DashboardPerson = Pick<
   "id" | "full_name" | "phone" | "status" | "plan_name" | "expires_on" | "frozen_until" | "balance"
 > & { can_message: boolean };
 
+/** Only the owner gets these. */
+export type DayCash = { day: string; amount: number };
+
 export type Dashboard = {
   active: number;
   expiring: number;
   grace: number;
   expired: number;
   owing: number;
-  money: { cash_today: number; cash_month: number; outstanding: number } | null;
+  money: { cash_today: number; cash_month: number; outstanding: number; archived_owed: number; cash_days: DayCash[] } | null;
   signups: number;
   sessions_today: number;
   failed_messages: number;
@@ -421,6 +435,43 @@ export type Dashboard = {
   renewals_due: DashboardPerson[];
   overdue: DashboardPerson[];
 };
+
+export type Exercise = "strength" | "cardio" | "class" | "personal_training";
+
+export type CheckIn = {
+  id: string;
+  member_id: string;
+  member_name: string;
+  checked_in_at: string;
+  checked_in_by: string | null;
+  exercise_type: Exercise | null;
+  /** The status of the membership, if someone pressed "Check in anyway". */
+  despite: Status | null;
+  undone_at: string | null;
+  undone_by: string | null;
+};
+
+export type CheckInDay = { day: string; total: number; items: CheckIn[] };
+
+/** The owner's analytics of one gym. "Analytics" below is the superadmin's. */
+export type GymAnalytics = {
+  start: string;
+  until: string;
+  check_ins: number;
+  recorded_since: string | null;
+  hours: HourOfWeek[];
+  weekdays: { weekday: number; days: number; days_recorded: number }[];
+  bookings: { booked: number; finished: number; missed: number; cancelled: number };
+  coaches: { id: string; name: string; is_active: boolean; booked_minutes: number; working_minutes: number }[];
+  cash_total: number;
+  cash_by: "day" | "week" | "month";
+  cash: DayCash[];
+  movement: { new: number; renewed: number; lost: number; returned: number };
+  plans: { name: string; sold: number; members: number }[];
+  exercises: { exercise_type: Exercise | null; check_ins: number }[];
+};
+
+export type HourOfWeek = { weekday: number; hour: number; is_open: boolean | null; check_ins: number; sessions: number; coaches: number };
 
 export type Analytics = {
   since: string;

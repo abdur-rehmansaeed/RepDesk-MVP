@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { addDays, clock, day, monthAfter, phone, rupees, time } from "./format";
+import { addDays, clock, day, initials, longDay, monthAfter, phone, roundUp, rupees, time } from "./format";
 
 test("money, phones and times read the way a gym writes them", () => {
   expect(rupees(12500)).toBe("Rs 12,500");
@@ -21,4 +21,11 @@ test("one month later never skips a month", () => {
   expect(monthAfter("2027-01-15")).toBe("2027-02-15");
   expect(monthAfter("2027-01-31")).toBe("2027-02-28");
   expect(monthAfter("2026-12-10")).toBe("2027-01-10");
+});
+
+test("initials, the long date and the top of a chart", () => {
+  expect(initials("Ali Raza Khan")).toBe("AK");
+  expect(initials(" zara ")).toBe("Z");
+  expect(longDay("2026-12-30")).toBe("Wednesday, 30 December 2026");
+  expect([1, 700, 37_200, 40_000, 91_000].map(roundUp)).toEqual([1, 800, 40_000, 40_000, 100_000]);
 });

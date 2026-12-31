@@ -7,6 +7,7 @@ const me: Me = {
   full_name: "Demo",
   email: null,
   phone: null,
+  contact_phone: null,
   is_superadmin: false,
   must_change_password: false,
   role: "owner",
@@ -32,8 +33,13 @@ test("roles cannot open each other's screens", () => {
   expect(mayOpen("owner", "settings")).toBe(true);
   expect(mayOpen("staff", "settings")).toBe(false);
   expect(mayOpen("staff", "members/123")).toBe(true);
+  expect(mayOpen("staff", "check-in")).toBe(true);
+  expect(mayOpen("coach", "check-in")).toBe(false);
+  expect(mayOpen("owner", "analytics")).toBe(true);
+  expect(mayOpen("staff", "analytics")).toBe(false);
   expect(mayOpen("staff", "membersonly")).toBe(false);
   expect(mayOpen("coach", "schedule")).toBe(false);
   expect(mayOpen("coach", "coach/schedule")).toBe(true);
   expect(mayOpen("member", "members")).toBe(false);
+  expect(mayOpen("member", "account")).toBe(true);
 });

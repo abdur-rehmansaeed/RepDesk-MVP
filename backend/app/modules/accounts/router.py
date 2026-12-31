@@ -10,9 +10,9 @@ from pydantic import AfterValidator, BaseModel, StringConstraints
 from app.core import auth, limits
 from app.core.auth import Token
 from app.core.errors import AppError
-from app.core.permissions import check_access
+from app.core.permissions import check_access, check_account, needs_mfa
 from app.core.tenancy import Context, open_context
-from app.core.values import normalise_phone
+from app.core.values import Name, Phone, normalise_phone
 
 router = APIRouter(prefix="/auth", tags=["accounts"])
 
@@ -37,11 +37,17 @@ class ChangePassword(BaseModel):
     new_password: Annotated[str, AfterValidator(check_password)]
 
 
+class MyDetails(BaseModel):
+    full_name: Name
+    contact_phone: Phone | None
+
+
 class Me(BaseModel):
     user_id: UUID
     full_name: str
     email: str | None
     phone: str | None
+    contact_phone: str | None
     is_superadmin: bool
     must_change_password: bool
     role: str | None
@@ -56,8 +62,12 @@ class Session(BaseModel):
     me: Me
 
 
-def describe(token: dict, person: dict) -> Me:
-    return Me(**person, needs_mfa=person["is_superadmin"] and token.get("aal") != "aal2")
+def describe(token: dict, ctx: Context) -> Me:
+    more = ctx.one("select full_name, contact_phone from users where id = :id", id=ctx.user_id)
+    if ctx.role == "member":  # the name the desk keeps, so a correction there shows here too
+        sql = "select full_name from members where gym_id = :gym and id = :id"
+        more |= ctx.first(sql, id=ctx.member_id) or {}
+    return Me(**ctx.person | more, needs_mfa=needs_mfa(token, ctx.person))
 
 
 def checked_sign_in(login: str, password: str, address: str) -> dict:
@@ -92,7 +102,7 @@ def sign_in(body: SignIn, request: Request) -> Session:
         check_access(ctx.person)
         forget_attempt(ctx, login, request.client.host)
         ctx.run("update users set last_sign_in_at = now() where id = :id", id=ctx.user_id)
-        me = describe(token, ctx.person)
+        me = describe(token, ctx)
     return Session(
         access_token=session["access_token"], refresh_token=session["refresh_token"], me=me
     )
@@ -102,7 +112,31 @@ def sign_in(body: SignIn, request: Request) -> Session:
 def read_me(token: Token) -> Me:
     with open_context(token) as ctx:
         check_access(ctx.person)
-        return describe(token, ctx.person)
+        return describe(token, ctx)
+
+
+@router.put("/me", status_code=204)
+def change_my_details(body: MyDetails, token: Token) -> None:
+    """The name on this login and a number to call. Neither changes how this person signs in, and
+    a coach's public name stays as the owner set it."""
+    with open_context(token) as ctx:
+        check_access(ctx.person)
+        check_account(ctx.person)
+        if needs_mfa(token, ctx.person):
+            raise AppError(403, "Enter your authenticator code first.", code="needs_mfa")
+        if ctx.role == "member":
+            raise AppError(403, "Ask the gym desk to change your name or phone number.")
+        old = ctx.one("select full_name, contact_phone from users where id = :id", id=ctx.user_id)
+        ctx.run(
+            "update users set full_name = :name, contact_phone = :phone where id = :id",
+            name=body.full_name,
+            phone=body.contact_phone,
+            id=ctx.user_id,
+        )
+        if body.full_name != old["full_name"]:
+            ctx.audit("own_name_changed", "user", ctx.user_id)
+        if body.contact_phone != old["contact_phone"]:
+            ctx.audit("own_phone_changed", "user", ctx.user_id)
 
 
 @router.post("/change-password", status_code=204)
@@ -111,7 +145,7 @@ def change_password(body: ChangePassword, token: Token, request: Request) -> Non
         raise AppError(422, "Choose a password that is different from the current one.")
     with open_context(token) as ctx:
         check_access(ctx.person)
-        if ctx.person["is_superadmin"] and token.get("aal") != "aal2":
+        if needs_mfa(token, ctx.person):
             raise AppError(403, "Enter your authenticator code first.", code="needs_mfa")
         login = ctx.person["email"] or ctx.person["phone"]
     try:

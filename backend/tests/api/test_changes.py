@@ -513,3 +513,36 @@ def test_real_time_and_two_at_once(auth_ids, monkeypatch):
                 member=member,
             )
         engine.dispose()
+
+
+def test_the_desk_moves_members_of_a_coach_who_left(api):
+    member, me, mine = client(api)
+    new = make_coach(api)
+    where, ids = f"{G}/members/{member}/coach", {"from_coach": COACH, "to_coach": new}
+    left = f"{G}/coaches/left"
+    mine_left = {"coach_id": COACH, "member_id": member, "sessions": 7}
+    asked = [r for r in api.get("owner", left, params={"coach_id": COACH})]
+    assert mine_left.items() <= next(r for r in asked if r["member_id"] == member).items()
+    assert COACH not in {r["coach_id"] for r in api.get("staff", left)}
+    for person in ("coach", me):
+        api.get(person, left, 403)
+    message = api.post("staff", where, ids, 403)["message"]
+    assert message == "Only the owner can change a coach who is working."
+    api.as_user("staff")
+    move = "select app.change_coach(:m, :a, :b, '{}')"
+    refused(api, "only the owner can change a coach who is working", move, m=member, a=COACH, b=new)
+
+    [coach] = [c for c in api.get("owner", f"{G}/coaches") if c["id"] == COACH]
+    api.put("owner", f"{G}/coaches/{COACH}", coach | {"is_active": False}, 204)
+    assert (
+        mine_left.items()
+        <= next(r for r in api.get("staff", left) if r["member_id"] == member).items()
+    )
+    assert (
+        "not working" in api.post(me, path(mine[0], "reschedule"), to(later_day()), 409)["message"]
+    )
+    assert api.get("staff", where, params=ids)["moving"] == 7
+    api.post("staff", where, ids, 204)
+    assert {s["coach_id"] for s in sessions(api, me)} == {new}
+    assert member not in {r["member_id"] for r in api.get("staff", left)}
+    assert row(api, "owner", mine[0])["changes"][-1]["by_role"] == "staff"

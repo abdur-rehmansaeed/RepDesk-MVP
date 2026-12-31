@@ -80,7 +80,7 @@ class Gym:
     def agree(self, consent=True):
         """Ticks "agreed to WhatsApp messages" for the member."""
         old = self.get(self.member)
-        body = {key: old[key] for key in ("full_name", "phone", "joined_on")}
+        body = {key: old[key] for key in ("full_name", "phone", "joined_on", "updated_at")}
         path = self.path + self.member
         self.api.put(self.owner, path, body | {"whatsapp_consent": consent}, 204)
 
@@ -302,13 +302,13 @@ def test_real_meta_client_reads_answers_and_errors(monkeypatch):
 def test_approved_signup_gets_a_welcome_message(api, gym):
     """From the poster form to the welcome message, at a gym with WhatsApp connected."""
     gym.connect()
-    code = gym.get("/poster")["code"]
+    code = gym.get("/poster")["link"].rsplit("/", 1)[1]
     plan = gym.get("/plans")[0]["id"]
     form = {"plan_id": plan, "full_name": "Test Visitor", "phone": "03151112223", "consent": True}
     form["starts_on"] = str(today())
     api.post(None, f"/public/signup/{code}", form, 204)
     [request] = gym.get("/signups")
-    body = {"kind": "new", "amount_received": 3000}
+    body = {"kind": "new", "amount_received": 3000, "created_at": request["created_at"]}
     gym.post(f"/signups/{request['id']}/approve", body)
     sent = {m["purpose"]: m for m in gym.queued()}
     assert set(sent) == {"welcome", "receipt"}
@@ -324,3 +324,40 @@ def test_analytics_count_a_gyms_conversations(api, gym):
     assert row["conversations"] == 2  # two people, one of them wrote twice
     assert (row["members"], row["active_members"], row["connection"]) == (1, 1, "connected")
     assert row["waiting"] == len(gym.queued())
+
+
+@pytest.mark.parametrize(
+    "words", ["STOP", "Please stop!", "stop  messages", "Unsubscribe.", " please STOP ۔ "]
+)
+def test_common_ways_to_stop(api, gym, words):
+    connection = gym.connect()
+    gym.agree()
+    say(api, connection, words, gym.phone)
+    assert not gym.get(gym.member)["can_message"]
+    assert "no more messages" in gym.queued()[0]["text"]
+
+
+def test_other_words_do_not_stop(api, gym):
+    connection = gym.connect()
+    gym.agree()
+    for words in ("don't stop", "where does the bus stop?", "stop by at 5"):
+        say(api, connection, words, gym.phone)
+    assert gym.get(gym.member)["can_message"]
+
+
+def test_reminders_after_messages_stop_are_refused(api):
+    path, settings_path = f"/gyms/{SLUG_A}/reminders", f"/gyms/{SLUG_A}/settings"
+    rules = api.get("owner", settings_path) | {"send_from": "09:00:00", "send_until": "21:00:00"}
+    api.put("owner", settings_path, rules, 204)
+    late = {"trigger": "expiry", "offset_days": 11, "send_time": "22:30", "is_on": True}
+    assert "stop at 9:00 pm" in api.post("owner", path, late, 422)["message"]
+    api.post("owner", path, late | {"send_time": "21:00"}, 422)
+    made = api.post("owner", path, late | {"send_time": "20:30"}, 201)["id"]
+    api.put("owner", f"{path}/{made}", late, 422)
+    # The stop time cannot move before a reminder either.
+    refused = api.put("owner", settings_path, rules | {"send_until": "20:00:00"}, 409)
+    assert "8:30 pm" in refused["message"]
+    assert api.get("owner", settings_path)["send_until"] == "21:00:00"
+    # One that is off does not matter.
+    api.put("owner", f"{path}/{made}", late | {"is_on": False}, 204)
+    api.put("owner", settings_path, rules | {"send_until": "20:00:00"}, 204)

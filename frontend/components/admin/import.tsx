@@ -40,7 +40,7 @@ export function Import({ gym }: { gym: GymDetail }) {
     );
   }
   return (
-    <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+    <div className="grid items-start gap-6 lg:grid-cols-2">
       <Section title="Upload a file">
         <Form
           submit="Upload file"
@@ -192,7 +192,7 @@ function Plans({ path, batch, onChange }: Step) {
               value=""
               disabled={busy}
               onChange={(event) => run(() => match(name, event.target.value))}
-              className="min-h-11 max-w-full rounded-md border border-field bg-white px-3"
+              className="min-h-11 max-w-full rounded-md border border-field bg-surface px-3"
             >
               <option value="">Same as…</option>
               {batch.plans.map((plan) => (
@@ -250,7 +250,7 @@ function Preview({ path, batch, onChange }: Step) {
     <>
       {batch.unmatched_plans.length > 0 && <Plans path={path} batch={batch} onChange={onChange} />}
       <Section title="2. Check before importing">
-        <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 border-y border-line py-4 sm:grid-cols-4">
+        <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
           {[
             ["Ready to import", valid],
             ["Total dues", rupees(batch.total_dues)],
@@ -328,7 +328,7 @@ function Done({ path, batch, onChange }: { path: string; batch: ImportDetail; on
       {batch.status !== "undone" && (
         <div className="mt-4">
           <ActionButton
-            confirm={{ title: "Undo this import?", text: "Its members are archived and their dues voided.", yes: "Undo import", no: "Keep import" }}
+            confirm={{ title: "Undo this import?", text: "Its members are archived and their dues voided. If one of them was changed or has paid since, nothing is undone and you see their names.", yes: "Undo import", no: "Keep import" }}
             action={async () => {
               await api(`${path}/undo`, { method: "POST" });
               onChange();

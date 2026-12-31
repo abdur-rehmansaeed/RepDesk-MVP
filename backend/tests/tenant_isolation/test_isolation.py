@@ -100,11 +100,26 @@ def test_every_table_has_rls(db):
     assert [name for name, enabled in rows if not enabled] == []
 
 
+def add_recent_rows(db, gym: str) -> None:
+    """Audit entries go after a day, and the demo data is older than check-ins."""
+    db.act_as("owner", gym)
+    ids = {"gym": seed_id(f"{gym}:gym"), "member": seed_id(f"{gym}:member")}
+    db.run(
+        "insert into check_ins (gym_id, branch_id, member_id)"
+        " select gym_id, branch_id, id from members where gym_id = :gym and id = :member",
+        **ids,
+    )
+    db.run(
+        "insert into audit_log (gym_id, action, entity_type) values (:gym, 'test', 'gym')",
+        gym=ids["gym"],
+    )
+
+
 def test_demo_data_covers_every_gym_table(db):
     # Without rows to find, the isolation tests would prove nothing.
     everything = {name for (name,) in db.run(GYM_TABLES)}
     for gym in (GYM_A, GYM_B):
-        db.act_as("owner", gym)
+        add_recent_rows(db, gym)
         seen = visible_tables(db, gym)
         db.act_as("superadmin", gym)
         seen |= visible_tables(db, gym)
@@ -116,6 +131,7 @@ def test_demo_data_covers_every_gym_table(db):
 @pytest.mark.parametrize("person", PEOPLE)
 @pytest.mark.parametrize(("own", "other"), [(GYM_A, GYM_B), (GYM_B, GYM_A)])
 def test_cannot_touch_another_gym(db, person, own, other):
+    add_recent_rows(db, other)
     db.act_as(person, own)
     assert attack(db, other) == []
 

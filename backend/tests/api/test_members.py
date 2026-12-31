@@ -1,10 +1,13 @@
-from datetime import timedelta
+import io
+from datetime import datetime, timedelta
 from uuid import uuid4
+
+import openpyxl
 
 from app.core import auth
 from app.core.errors import AppError
 from app.core.tenancy import Context
-from app.core.values import today
+from app.core.values import normalise_phone, today
 from tests.seed import GYM_A, GYM_B, seed_id
 
 G = "/gyms/iron-house"
@@ -72,6 +75,7 @@ def test_desk_cannot_see_or_change_another_gyms_member(api):
     other = seed_id(f"{GYM_B}:member")
     api.get("staff", f"{G}/members/{other}", 404)
     edit = {"full_name": "X", "phone": "03111234567", "joined_on": "2026-01-01"}
+    edit |= {"updated_at": "2026-01-01T00:00:00Z"}
     api.put("staff", f"{G}/members/{other}", edit | {"whatsapp_consent": True}, 404)
     api.post("staff", f"{G}/members/{other}/login", expect=404)
     api.post("staff", f"{G}/members/{other}/archive", {"archived": True}, 404)
@@ -84,7 +88,7 @@ def test_phone_change_moves_the_login_and_is_logged(api):
     member = seed_id(f"{GYM_A}:member")
     old = api.get("staff", f"{G}/members/{member}")
     edit = {"full_name": old["full_name"], "joined_on": old["joined_on"]}
-    edit |= {"phone": "03119999999", "whatsapp_consent": True}
+    edit |= {"phone": "03119999999", "whatsapp_consent": True, "updated_at": old["updated_at"]}
     api.put("staff", f"{G}/members/{member}", edit, 204)
     assert api.auth.logins["+923119999999"] == api.auth.ids["+923000000001"]
     assert api.get("member", f"{G}/me")["phone"] == "+923119999999"
@@ -207,10 +211,14 @@ def test_a_member_whose_login_is_already_gone_can_be_deleted(api):
 
 def test_export_has_every_member_and_no_live_formulas(api):
     api.member(full_name="=HYPERLINK(1)", phone="03115550000")
-    text = api.get("owner", f"{G}/members/export").content.decode("utf-8-sig")
-    assert "'=HYPERLINK(1),03115550000" in text
-    assert len(text.splitlines()) - 1 == api.get("owner", f"{G}/members")["total"]
-    assert "Lahore Fitness" not in text
+    file = api.get("owner", f"{G}/members/export").content
+    head, *rows = openpyxl.load_workbook(io.BytesIO(file)).active.iter_rows()
+    assert [cell.value for cell in head][:3] == ["Name", "Phone", "Joined"]
+    assert len(rows) == api.get("owner", f"{G}/members")["total"]
+    [name, phone, joined, *_] = next(row for row in rows if row[0].value == "=HYPERLINK(1)")
+    assert (name.data_type, phone.data_type) == ("s", "s")  # text, not a formula or a number
+    assert phone.value == "03115550000" and joined.value.date() == today()
+    assert "Lahore Fitness" not in str([[cell.value for cell in row] for row in rows])
 
 
 def test_support_access_is_needed_to_see_members(api):
@@ -223,3 +231,44 @@ def test_support_access_is_needed_to_see_members(api):
     assert api.get("superadmin", f"/admin/gyms/{gym}/members/{member}")["payments"]
     other = seed_id(f"{GYM_B}:member")
     api.get("superadmin", f"/admin/gyms/{gym}/members/{other}", 404)
+
+
+def test_an_old_form_does_not_overwrite_a_newer_change(api):
+    member = api.member()
+    old = api.get("staff", f"{G}/members/{member}")
+    edit = {key: old[key] for key in ("phone", "joined_on", "updated_at")}
+    edit |= {"full_name": "New Name", "whatsapp_consent": False}
+    earlier = str(datetime.fromisoformat(old["updated_at"]) - timedelta(seconds=1))
+    refused = api.put("staff", f"{G}/members/{member}", edit | {"updated_at": earlier}, 409)
+    assert "Someone changed this member" in refused["message"]
+    assert api.get("staff", f"{G}/members/{member}")["full_name"] == old["full_name"]
+    api.put("staff", f"{G}/members/{member}", edit, 204)
+    seen = api.get("staff", f"{G}/members/{member}")
+    assert seen["full_name"] == "New Name" and seen["whatsapp_opted_out_at"]
+
+
+def test_urdu_digits_and_impossible_values(api):
+    assert normalise_phone("۰۳۰۰ ۱۲۳۴۵۶۷") == normalise_phone("0300-1234567") == "+923001234567"
+    assert normalise_phone("0300 ۱۲۳4567") == "+923001234567"
+    member = api.member(phone="٠٣١١٧٦٥٤٣٢١")
+    assert api.get("staff", f"{G}/members/{member}")["phone"] == "+923117654321"
+    body = {"full_name": "Test Person", "phone": "03111234567", "create_login": False}
+    for joined in ("0001-01-01", "1949-12-31", "2999-01-01"):
+        new = body | {"key": str(uuid4()), "joined_on": joined}
+        assert "join date" in api.post("staff", f"{G}/members", new, 422)["message"]
+    # Hidden characters and huge numbers get a plain answer, not "Something went wrong".
+    hidden = body | {"key": str(uuid4()), "full_name": "A\x00B"}
+    assert "not valid" in api.post("staff", f"{G}/members", hidden, 422)["message"]
+    assert "not valid" in api.get("staff", f"{G}/members?q=a%00b", 422)["message"]
+    assert "not valid" in api.get("staff", f"{G}/members?page={10**30}", 422)["message"]
+    plan = api.get("staff", f"{G}/plans")[0]["id"]
+    late = {"key": str(uuid4()), "plan_id": plan, "starts_on": "9999-12-31"}
+    api.post("staff", f"{G}/members/{member}/memberships", late, 422)
+
+
+def test_a_retry_after_a_lost_answer_gives_no_password(api):
+    body = {"key": str(uuid4()), "full_name": "Test Person", "phone": "03117654322"}
+    assert api.post("staff", f"{G}/members", body, 201)["login"]
+    assert api.post("staff", f"{G}/members", body, 201) == {"id": body["key"], "login": None}
+    seen = api.get("staff", f"{G}/members/{body['key']}")
+    assert seen["has_login"] and seen["coming_sessions"] == 0

@@ -63,6 +63,7 @@ class Discount(BaseModel):
 
 
 class NewCharge(BaseModel):
+    key: UUID  # becomes the charge's id, so a retry cannot add it twice
     kind: Literal["admission", "personal_training"]
     description: Note | None = None
     amount: Paid
@@ -73,6 +74,7 @@ class NewFreeze(BaseModel):
     starts_on: date
     ends_on: date
     reason: Note | None = None
+    sessions: int | None = None  # the sessions to be cancelled, as shown before confirming
 
 
 class ReceiptLine(BaseModel):
@@ -190,6 +192,12 @@ def void_payment(ctx: Owner, payment_id: UUID, body: WithReason) -> None:
 @router.post("/members/{member_id}/charges", status_code=201)
 def add_charge(ctx: Desk, member_id: UUID, body: NewCharge) -> dict[str, UUID]:
     service.lock_member(ctx, member_id)
+    if ctx.value(
+        "select 1 from charges where gym_id = :gym and id = :key and member_id = :member",
+        key=body.key,
+        member=member_id,
+    ):
+        return {"id": body.key}
     charge_id = service.add_charge(
         ctx,
         member_id,
@@ -197,6 +205,7 @@ def add_charge(ctx: Desk, member_id: UUID, body: NewCharge) -> dict[str, UUID]:
         body.amount,
         body.due_on or today(),
         description=body.description,
+        key=body.key,
     )
     ctx.audit("charge_added", "charge", charge_id, amount=body.amount, kind=body.kind)
     return {"id": charge_id}
@@ -254,7 +263,22 @@ def cancel_membership(ctx: Owner, membership_id: UUID, body: WithReason) -> None
 
 @router.post("/memberships/{membership_id}/freeze", status_code=201)
 def freeze_membership(ctx: Desk, membership_id: UUID, body: NewFreeze) -> dict[str, int]:
-    return service.freeze(ctx, membership_id, body.starts_on, body.ends_on, body.reason)
+    return service.freeze(ctx, membership_id, **body.model_dump())
+
+
+@router.get("/memberships/{membership_id}/freeze")
+def preview_freeze(
+    ctx: Desk, membership_id: UUID, starts_on: date, ends_on: date
+) -> dict[str, int]:
+    """How many booked sessions this freeze would cancel. Saves nothing."""
+    sessions = ctx.one(
+        "select app.sessions_between(member_id, :starts_on, :ends_on) as sessions"
+        " from memberships where gym_id = :gym and id = :id",
+        id=membership_id,
+        starts_on=starts_on,
+        ends_on=ends_on,
+    )
+    return sessions
 
 
 @router.post("/freezes/{freeze_id}/end")

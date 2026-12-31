@@ -28,6 +28,7 @@ class Coach(CoachBody):
     id: UUID
     user_id: UUID | None
     is_active: bool
+    contact_phone: str | None
 
 
 class CoachEdit(CoachBody):
@@ -49,15 +50,18 @@ class Person(BaseModel):
     user_id: UUID
     full_name: str
     email: str | None
+    contact_phone: str | None
     role: str
     is_active: bool
     must_change_password: bool
     last_sign_in_at: datetime | None
     coach_id: UUID | None
+    is_coaching: bool  # can be booked, whether or not they can sign in
 
 
 class Active(BaseModel):
     is_active: bool
+    stop_coaching: bool = False  # also takes them off the list of coaches who can be booked
 
 
 def add_coach(ctx: Context, user_id: UUID, body: CoachBody) -> UUID:
@@ -78,8 +82,9 @@ def add_coach(ctx: Context, user_id: UUID, body: CoachBody) -> UUID:
 @router.get("/staff")
 def list_staff(ctx: Owner) -> list[Person]:
     return ctx.all(
-        "select u.id as user_id, u.full_name, u.email, gu.role, gu.is_active,"
-        " u.must_change_password, u.last_sign_in_at, c.id as coach_id"
+        "select u.id as user_id, u.full_name, u.email, u.contact_phone, gu.role, gu.is_active,"
+        " u.must_change_password, u.last_sign_in_at, c.id as coach_id,"
+        " coalesce(c.is_active, false) as is_coaching"
         " from gym_users gu join users u on u.id = gu.user_id"
         " left join coaches c on c.gym_id = gu.gym_id and c.user_id = gu.user_id"
         " where gu.gym_id = :gym and gu.role <> 'member'"
@@ -107,6 +112,14 @@ def set_active(ctx: Owner, user_id: UUID, body: Active) -> None:
         on=body.is_active,
     )
     ctx.audit("access_turned_on" if body.is_active else "access_turned_off", "user", user_id)
+    if body.stop_coaching and not body.is_active:
+        coach_id = ctx.value(
+            "update coaches set is_active = false where gym_id = :gym and user_id = :user"
+            " and is_active returning id",
+            user=user_id,
+        )
+        if coach_id:
+            ctx.audit("coach_changed", "coach", coach_id, is_active=False)
 
 
 @router.post("/staff/{user_id}/reset-password")
@@ -121,10 +134,14 @@ def reset_staff_password(ctx: Owner, user_id: UUID) -> NewLogin:
 
 @router.get("/coaches")
 def list_coaches(ctx: Anyone) -> list[Coach]:
-    """A coach sees only their own profile. Members see only coaches who are working."""
+    """A coach sees only their own profile. Members see only coaches who are working.
+    Only the owner and desk staff get the contact numbers."""
     return ctx.all(
-        "select * from coaches where gym_id = :gym and (is_active or :all)"
-        " order by is_active desc, display_name",
+        "select c.*, case when :desk then u.contact_phone end as contact_phone"
+        " from coaches c left join users u on u.id = c.user_id"
+        " where c.gym_id = :gym and (c.is_active or :all)"
+        " order by c.is_active desc, c.display_name",
+        desk=ctx.role in ("owner", "staff"),
         all=ctx.role != "member",
     )
 

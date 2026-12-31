@@ -1,19 +1,20 @@
 """The member register and the member's own page."""
 
-import csv
 import io
 from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
+import openpyxl
 from fastapi import APIRouter, Query, Response
+from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, StringConstraints
 
 from app.core import auth
 from app.core.errors import AppError
 from app.core.permissions import Desk, Member, Owner, OwnerVisits, Support
 from app.core.tenancy import Context
-from app.core.values import Name, Phone, today
+from app.core.values import Joined, Name, Phone, today
 from app.modules.accounts.service import create_account, reset_password
 from app.modules.gyms.admin import NewLogin
 from app.modules.members import service
@@ -88,6 +89,9 @@ class Payment(BaseModel):
 class MemberProfile(MemberRow):
     has_login: bool
     can_message: bool
+    whatsapp_opted_out_at: datetime | None
+    updated_at: datetime
+    coming_sessions: int
     membership_id: UUID | None
     current_membership_id: UUID | None
     memberships: list[Membership]
@@ -100,7 +104,7 @@ class NewMember(BaseModel):
     key: UUID  # becomes the member's id, so a retry cannot add them twice
     full_name: Name
     phone: Phone
-    joined_on: date | None = None
+    joined_on: Joined | None = None
     whatsapp_consent: bool = False
     create_login: bool = True
 
@@ -108,8 +112,9 @@ class NewMember(BaseModel):
 class MemberEdit(BaseModel):
     full_name: Name
     phone: Phone
-    joined_on: date
+    joined_on: Joined
     whatsapp_consent: bool
+    updated_at: datetime  # as it was when the form opened
 
 
 class NewMemberSaved(BaseModel):
@@ -189,21 +194,27 @@ def export_members(ctx: Owner) -> Response:
         "select * from member_overview where gym_id = :gym and status <> 'archived'"
         " order by lower(full_name)"
     )
-    out = io.StringIO()
-    writer = csv.writer(out)
-    writer.writerow(["Name", "Phone", "Joined", "Status", "Plan", "Expires", "Dues (Rs)"])
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Members"
+    sheet.append(["Name", "Phone", "Joined", "Status", "Plan", "Expires", "Dues (Rs)"])
     for row in rows:
-        name = row["full_name"]
-        # Stops a spreadsheet from running a name that looks like a formula.
-        safe = f"'{name}" if name[0] in "=+-@\t\r" else name
-        phone = (row["phone"] or "").replace("+92", "0")
-        writer.writerow(
-            [safe, phone, row["joined_on"], row["status"], row["plan_name"] or ""]
-            + [row["expires_on"] or "", row["balance"]]
+        sheet.append(
+            [row["full_name"], (row["phone"] or "").replace("+92", "0"), row["joined_on"]]
+            + [row["status"], row["plan_name"], row["expires_on"], row["balance"]]
         )
+        for column in (1, 2, 4, 5):  # text stays text: no formulas, and phones keep their first 0
+            cell = sheet.cell(sheet.max_row, column)
+            cell.data_type, cell.number_format = "s", "@"
+    for number, width in enumerate((28, 14, 12, 12, 22, 12, 12), 1):
+        sheet.column_dimensions[get_column_letter(number)].width = width
     ctx.audit("members_exported", "gym", ctx.gym_id, count=len(rows))
-    # The mark at the start makes Excel read the file as UTF-8.
-    return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8")
+    out = io.BytesIO()
+    book.save(out)
+    return Response(
+        out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 @router.get("/gyms/{slug}/members/{member_id}")
@@ -214,10 +225,14 @@ def read_member(ctx: Desk, member_id: UUID) -> MemberProfile:
 @router.put("/gyms/{slug}/members/{member_id}", status_code=204)
 def edit_member(ctx: Desk, member_id: UUID, body: MemberEdit) -> None:
     old = ctx.one(
-        "select phone, full_name from members where gym_id = :gym and id = :id"
+        "select phone, full_name, updated_at from members where gym_id = :gym and id = :id"
         " and archived_at is null for no key update",
         id=member_id,
     )
+    if old["updated_at"] != body.updated_at:
+        raise AppError(
+            409, "Someone changed this member while this was open. Close it and look again."
+        )
     ctx.run(
         "update members set full_name = :name, joined_on = :joined_on, whatsapp_consent_at ="
         " case when :consent then coalesce(whatsapp_consent_at, now()) end,"

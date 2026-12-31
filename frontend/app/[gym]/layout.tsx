@@ -5,13 +5,13 @@ import type { ReactNode } from "react";
 
 import { Account, useMe } from "@/components/account";
 import { Shell } from "@/components/shell";
-import { mayOpen, PAGES } from "@/lib/session";
+import { ACCOUNT, mayOpen, PAGES } from "@/lib/session";
 
 function GymShell({ children }: { children: ReactNode }) {
   const me = useMe();
   const items = PAGES[me.role!].map((page) => ({ href: `/${me.gym_slug}/${page.path}`, label: page.label }));
   return (
-    <Shell title={me.gym_name!} name={me.full_name} items={items}>
+    <Shell title={me.gym_name!} items={items} settings={`/${me.gym_slug}/${ACCOUNT}`}>
       {children}
     </Shell>
   );
